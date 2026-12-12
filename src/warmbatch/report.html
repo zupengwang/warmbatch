@@ -7,6 +7,7 @@
 <meta name="theme-color" content="#f8f7f2">
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src data:; style-src 'unsafe-inline'; script-src 'unsafe-inline'; connect-src 'none'; base-uri 'none'; form-action 'none'; object-src 'none'">
 <title>WarmBatch · Offline LLM prefix cache planner</title>
+<!--SOCIAL-->
 <meta name="description" content="See how much prefill your LLM batch can skip. Replay KV cache budgets, reorder local JSONL, and put outputs back in order. No GPU or API key required.">
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 38 38'%3E%3Crect width='38' height='38' rx='9' fill='%23192926'/%3E%3Cpath d='M5 11l6 16h4l4-11 4 11h4l6-16h-5l-3 10-4-10h-4l-4 10-3-10z' fill='%23ff7543'/%3E%3C/svg%3E">
 <style>/*STYLE*/</style>
@@ -20,7 +21,7 @@
   <nav>
     <a href="#method" class="wide" data-t="how">How it works</a>
     <button class="lang" id="lang" type="button">中文</button>
-    <a class="repo" target="_blank" rel="noopener noreferrer" href="https://github.com/zupengwang/warmbatch">GitHub <span aria-hidden="true">↗</span></a>
+    <a class="repo" target="_blank" rel="noopener noreferrer" href="https://github.com/zupengwang/warmbatch"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" aria-hidden="true"><path d="m12 3 2.9 5.8 6.4 1-4.7 4.5 1.1 6.4-5.7-3-5.7 3 1.1-6.4-4.7-4.5 6.4-1z"/></svg><span>GitHub</span></a>
   </nav>
 </header>
 <main id="home" class="wrap">
@@ -36,9 +37,9 @@
     </div>
     <aside id="evidence" class="evidence" hidden>
       <div class="eyebrow" data-t="real">Measured on RTX 3090</div>
-      <div class="speed"><strong id="ratio"></strong><span data-t="vs">speedup vs.<br>shuffled input</span></div>
+      <div class="speed"><strong id="ratio"></strong><span data-t="vs">speedup over shuffled input</span></div>
       <div id="times"></div>
-      <p class="fine"><span data-t="trial">Median of 6 cold runs per order · 144 SQuAD requests · 256 MiB KV · Qwen2.5-1.5B · vLLM 0.28.0.</span> <a href="#protocol" data-t="limits">See limits</a></p>
+      <p class="fine"><span data-t="trial">Median of 6 cold-cache runs per order · 144 SQuAD requests · 256 MiB KV · Qwen2.5-1.5B · vLLM 0.28.0.</span> <a href="#protocol" data-t="limits">See limits</a></p>
     </aside>
     <aside class="evidence" id="local-summary" hidden>
       <div class="eyebrow" data-t="savedLabel">Modeled prefill reduction</div>
@@ -116,7 +117,7 @@ results = p.restore(outputs)</pre>
     <div class="copy">
       <details open><summary data-t="q1">Which requests benefit?</summary><p data-t="a1">Independent requests with long shared prefixes that get evicted between uses. Keep dependent turns, streaming traffic and stateful tools in order. Use separate cache domains for different models, adapters or tenants.</p></details>
       <details><summary data-t="q2">How is reuse estimated?</summary><p data-t="a2">WarmBatch groups repeated full-block prefixes and counts the cache slots needed to reuse each block. The model starts cold, processes one request at a time and leaves one token for logits. It excludes decode, concurrent pinning and engine-specific policies. A tie keeps the input order.</p></details>
-      <details><summary data-t="q3">What leaves my browser?</summary><p data-t="a3">The page makes no analysis requests. It processes input in this tab, without analytics, a server or local storage. Files you explicitly save can contain private text. The map records row indices. A report can still reveal lengths, order and shared-prefix patterns.</p></details>
+      <details><summary data-t="q3">What leaves my browser?</summary><p data-t="a3">The analysis runs in your browser. It processes input in this tab, without analytics, a server or local storage. Files you explicitly save can contain private text. The map records row indices. A report can still reveal lengths, order and shared-prefix patterns.</p></details>
       <details><summary data-t="q4">How do I restore outputs?</summary><p data-t="a4">Save both files. Run the ordered requests and return one JSON object per execution slot, in that order. Then run the command below. For out-of-order APIs use the Python CLI with --id-field when planning.</p>
         <pre>warmbatch restore answers.jsonl --map warmbatch.map.json -o restored.jsonl
 warmbatch verify baseline.jsonl restored.jsonl --field answer</pre>
@@ -127,7 +128,7 @@ warmbatch verify baseline.jsonl restored.jsonl --field answer</pre>
 <footer class="wrap"><span>WarmBatch · v0.1.0</span><span>Apache-2.0</span><a href="https://github.com/zupengwang/warmbatch/issues" target="_blank" rel="noopener noreferrer" data-t="feedback">Report an issue ↗</a></footer>
 <dialog id="importer" aria-labelledby="importtitle">
   <div class="line"><h2 id="importtitle" data-t="open">Open JSONL</h2><button id="close" type="button" aria-label="Close" class="x">×</button></div>
-  <p data-t="formats">Use one object per line with prompt_token_ids, or plain prompt for a rough UTF-8 byte estimate. Nested body is supported. Use the CLI for chat templates or custom cache domains.</p>
+  <p data-t="formats">Use one object per line with prompt_token_ids, or a prompt string for a rough UTF-8 byte estimate. Nested body is supported. Use the CLI for chat templates or custom cache domains.</p>
   <pre>{"prompt_token_ids":[8,3,2,6,7]}
 {"prompt_token_ids":[8,3,2,6,9]}</pre>
   <div class="fields"><label><span data-t="block">Block size</span><select id="block"><option>2</option><option>4</option><option>8</option><option selected>16</option><option>32</option><option>64</option><option>128</option></select></label>

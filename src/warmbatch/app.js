@@ -188,6 +188,8 @@
     grid('left', raw, result.a, result.input);
     grid('right', result.order, result.b, result.planned);
     label('budget', fmt(cap) + ' ' + u);
+    document.querySelector('[data-t="budget"]').textContent = proxy ?
+      tr('Input byte budget', '输入字节预算') : tr(en.budget, zh.budget);
     const lo = +$('capacity').min, hi = +$('capacity').max;
     $('capacity').style.setProperty('--cursor', (100 * (cap-lo) / Math.max(hi-lo,1)) + '%');
     $('capacity').setAttribute('aria-valuetext',fmt(cap)+' '+u);
@@ -214,7 +216,7 @@
         tr('. The proposed order reaches its own at ',' 时达到复用上限。候选顺序在 ') + fmt(peakAfter) + ' ' + u + tr('.',' 时达到自身上限。');
     }
     label('curveText', line + (proxy ? tr(' These are UTF-8 bytes, not tokenizer or KV memory units.',' 这里计算 UTF-8 字节，不能直接换算成 token 或显存。') :
-        tr(' This is a serial model, not a GPU memory recommendation.',' 这是串行模拟结果，不能直接当作显存配置建议。')));
+        tr(' Actual GPU memory also depends on concurrency and decoding.',' 实际显存需求还取决于并发量和解码长度。')));
     $('exports').hidden = !imported;
     label('note',tr('Save both files before you run. Return one result per scheduled row. Keep private inputs private.','执行前请同时保存两个文件。结果须与执行顺序逐行对应，请妥善保护原始输入。'));
     plot();
@@ -271,6 +273,13 @@
   $('saveMap').onclick = () => save('warmbatch.map.json', JSON.stringify({format:'warmbatch/1',order:result.order})+'\n');
   $('lang').onclick = () => { chinese = !chinese; language(); refresh(); };
   $('capacity').oninput = refresh;
+  $('curve').onclick = event => {
+    const box = $('curve').getBoundingClientRect(), slider = $('capacity');
+    const x = ((event.clientX - box.left) * 520 / box.width - 60) / 440;
+    const value = +slider.min + Math.max(0, Math.min(x, 1)) * (+slider.max - +slider.min);
+    slider.value = Math.round(value / d.block_size) * d.block_size;
+    refresh();
+  };
   $('default').onclick = () => { $('capacity').value = Math.floor(d.capacity/d.block_size)*d.block_size; refresh(); };
   $('play').onclick = play;
   $('reset').onclick = () => { d = DATA; imported = null; sample = false; $('file').value=''; initialize(); };

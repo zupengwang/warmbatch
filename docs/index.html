@@ -7,6 +7,14 @@
 <meta name="theme-color" content="#f8f7f2">
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src data:; style-src 'unsafe-inline'; script-src 'unsafe-inline'; connect-src 'none'; base-uri 'none'; form-action 'none'; object-src 'none'">
 <title>WarmBatch · Offline LLM prefix cache planner</title>
+<meta property="og:type" content="website">
+<meta property="og:title" content="WarmBatch · Same prompts. Less prefill.">
+<meta property="og:description" content="Replay shared LLM prefixes, find the cache budget that matters, and reorder a batch locally.">
+<meta property="og:url" content="https://zupengwang.github.io/warmbatch/">
+<meta property="og:image" content="https://zupengwang.github.io/warmbatch/social.png">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta name="twitter:card" content="summary_large_image">
 <meta name="description" content="See how much prefill your LLM batch can skip. Replay KV cache budgets, reorder local JSONL, and put outputs back in order. No GPU or API key required.">
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 38 38'%3E%3Crect width='38' height='38' rx='9' fill='%23192926'/%3E%3Cpath d='M5 11l6 16h4l4-11 4 11h4l6-16h-5l-3 10-4-10h-4l-4 10-3-10z' fill='%23ff7543'/%3E%3C/svg%3E">
 <style>:root {
@@ -37,7 +45,8 @@ h1, h2, h3, p, pre { margin: 0 }
 .logo { font-size: 23px; line-height: 1; font-weight: 750; letter-spacing: -1.1px; gap: 8px }
 nav { gap: 28px; font-weight: 550; font-size: 14px }
 .repo { font-weight: 650; padding: 7px 14px; border-radius: 8px; border: 1px solid #b6bfb6 }
-.repo span { margin-left: 6px }
+.repo { display: inline-flex; align-items: center; gap: 7px }
+.speed span { max-width: 124px }
 .lang { font-size: 14px }
 .intro { display: grid; grid-template-columns: 1.4fr 1fr; gap: 7%; padding: 50px 0 44px; align-items: center }
 .kicker, .eyebrow { font: 600 12px/1.3 var(--mono); text-transform: uppercase; letter-spacing: 1.2px; color: var(--secondary) }
@@ -197,9 +206,12 @@ select { display: block; width: 100%; margin-top: 5px; border: 1px solid #b8c3b9
   .logo { font-size: 18px }
   .lang { font-size: 12px }
   .top, nav { gap: 9px }
-  .repo span { display: none }
+  .repo svg { display: none }
   .actions, .line, .legend { flex-wrap: wrap }
 }
+
+.fine a { white-space: nowrap }
+#curve { cursor: crosshair }
 </style>
 </head>
 <body>
@@ -211,7 +223,7 @@ select { display: block; width: 100%; margin-top: 5px; border: 1px solid #b8c3b9
   <nav>
     <a href="#method" class="wide" data-t="how">How it works</a>
     <button class="lang" id="lang" type="button">中文</button>
-    <a class="repo" target="_blank" rel="noopener noreferrer" href="https://github.com/zupengwang/warmbatch">GitHub <span aria-hidden="true">↗</span></a>
+    <a class="repo" target="_blank" rel="noopener noreferrer" href="https://github.com/zupengwang/warmbatch"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" aria-hidden="true"><path d="m12 3 2.9 5.8 6.4 1-4.7 4.5 1.1 6.4-5.7-3-5.7 3 1.1-6.4-4.7-4.5 6.4-1z"/></svg><span>GitHub</span></a>
   </nav>
 </header>
 <main id="home" class="wrap">
@@ -227,9 +239,9 @@ select { display: block; width: 100%; margin-top: 5px; border: 1px solid #b8c3b9
     </div>
     <aside id="evidence" class="evidence" hidden>
       <div class="eyebrow" data-t="real">Measured on RTX 3090</div>
-      <div class="speed"><strong id="ratio"></strong><span data-t="vs">speedup vs.<br>shuffled input</span></div>
+      <div class="speed"><strong id="ratio"></strong><span data-t="vs">speedup over shuffled input</span></div>
       <div id="times"></div>
-      <p class="fine"><span data-t="trial">Median of 6 cold runs per order · 144 SQuAD requests · 256 MiB KV · Qwen2.5-1.5B · vLLM 0.28.0.</span> <a href="#protocol" data-t="limits">See limits</a></p>
+      <p class="fine"><span data-t="trial">Median of 6 cold-cache runs per order · 144 SQuAD requests · 256 MiB KV · Qwen2.5-1.5B · vLLM 0.28.0.</span> <a href="#protocol" data-t="limits">See limits</a></p>
     </aside>
     <aside class="evidence" id="local-summary" hidden>
       <div class="eyebrow" data-t="savedLabel">Modeled prefill reduction</div>
@@ -307,7 +319,7 @@ results = p.restore(outputs)</pre>
     <div class="copy">
       <details open><summary data-t="q1">Which requests benefit?</summary><p data-t="a1">Independent requests with long shared prefixes that get evicted between uses. Keep dependent turns, streaming traffic and stateful tools in order. Use separate cache domains for different models, adapters or tenants.</p></details>
       <details><summary data-t="q2">How is reuse estimated?</summary><p data-t="a2">WarmBatch groups repeated full-block prefixes and counts the cache slots needed to reuse each block. The model starts cold, processes one request at a time and leaves one token for logits. It excludes decode, concurrent pinning and engine-specific policies. A tie keeps the input order.</p></details>
-      <details><summary data-t="q3">What leaves my browser?</summary><p data-t="a3">The page makes no analysis requests. It processes input in this tab, without analytics, a server or local storage. Files you explicitly save can contain private text. The map records row indices. A report can still reveal lengths, order and shared-prefix patterns.</p></details>
+      <details><summary data-t="q3">What leaves my browser?</summary><p data-t="a3">The analysis runs in your browser. It processes input in this tab, without analytics, a server or local storage. Files you explicitly save can contain private text. The map records row indices. A report can still reveal lengths, order and shared-prefix patterns.</p></details>
       <details><summary data-t="q4">How do I restore outputs?</summary><p data-t="a4">Save both files. Run the ordered requests and return one JSON object per execution slot, in that order. Then run the command below. For out-of-order APIs use the Python CLI with --id-field when planning.</p>
         <pre>warmbatch restore answers.jsonl --map warmbatch.map.json -o restored.jsonl
 warmbatch verify baseline.jsonl restored.jsonl --field answer</pre>
@@ -318,7 +330,7 @@ warmbatch verify baseline.jsonl restored.jsonl --field answer</pre>
 <footer class="wrap"><span>WarmBatch · v0.1.0</span><span>Apache-2.0</span><a href="https://github.com/zupengwang/warmbatch/issues" target="_blank" rel="noopener noreferrer" data-t="feedback">Report an issue ↗</a></footer>
 <dialog id="importer" aria-labelledby="importtitle">
   <div class="line"><h2 id="importtitle" data-t="open">Open JSONL</h2><button id="close" type="button" aria-label="Close" class="x">×</button></div>
-  <p data-t="formats">Use one object per line with prompt_token_ids, or plain prompt for a rough UTF-8 byte estimate. Nested body is supported. Use the CLI for chat templates or custom cache domains.</p>
+  <p data-t="formats">Use one object per line with prompt_token_ids, or a prompt string for a rough UTF-8 byte estimate. Nested body is supported. Use the CLI for chat templates or custom cache domains.</p>
   <pre>{"prompt_token_ids":[8,3,2,6,7]}
 {"prompt_token_ids":[8,3,2,6,9]}</pre>
   <div class="fields"><label><span data-t="block">Block size</span><select id="block"><option>2</option><option>4</option><option>8</option><option selected>16</option><option>32</option><option>64</option><option>128</option></select></label>
@@ -684,6 +696,8 @@ if (typeof module !== 'undefined') module.exports = WarmBatch;
     grid('left', raw, result.a, result.input);
     grid('right', result.order, result.b, result.planned);
     label('budget', fmt(cap) + ' ' + u);
+    document.querySelector('[data-t="budget"]').textContent = proxy ?
+      tr('Input byte budget', '输入字节预算') : tr(en.budget, zh.budget);
     const lo = +$('capacity').min, hi = +$('capacity').max;
     $('capacity').style.setProperty('--cursor', (100 * (cap-lo) / Math.max(hi-lo,1)) + '%');
     $('capacity').setAttribute('aria-valuetext',fmt(cap)+' '+u);
@@ -710,7 +724,7 @@ if (typeof module !== 'undefined') module.exports = WarmBatch;
         tr('. The proposed order reaches its own at ',' 时达到复用上限。候选顺序在 ') + fmt(peakAfter) + ' ' + u + tr('.',' 时达到自身上限。');
     }
     label('curveText', line + (proxy ? tr(' These are UTF-8 bytes, not tokenizer or KV memory units.',' 这里计算 UTF-8 字节，不能直接换算成 token 或显存。') :
-        tr(' This is a serial model, not a GPU memory recommendation.',' 这是串行模拟结果，不能直接当作显存配置建议。')));
+        tr(' Actual GPU memory also depends on concurrency and decoding.',' 实际显存需求还取决于并发量和解码长度。')));
     $('exports').hidden = !imported;
     label('note',tr('Save both files before you run. Return one result per scheduled row. Keep private inputs private.','执行前请同时保存两个文件。结果须与执行顺序逐行对应，请妥善保护原始输入。'));
     plot();
@@ -767,6 +781,13 @@ if (typeof module !== 'undefined') module.exports = WarmBatch;
   $('saveMap').onclick = () => save('warmbatch.map.json', JSON.stringify({format:'warmbatch/1',order:result.order})+'\n');
   $('lang').onclick = () => { chinese = !chinese; language(); refresh(); };
   $('capacity').oninput = refresh;
+  $('curve').onclick = event => {
+    const box = $('curve').getBoundingClientRect(), slider = $('capacity');
+    const x = ((event.clientX - box.left) * 520 / box.width - 60) / 440;
+    const value = +slider.min + Math.max(0, Math.min(x, 1)) * (+slider.max - +slider.min);
+    slider.value = Math.round(value / d.block_size) * d.block_size;
+    refresh();
+  };
   $('default').onclick = () => { $('capacity').value = Math.floor(d.capacity/d.block_size)*d.block_size; refresh(); };
   $('play').onclick = play;
   $('reset').onclick = () => { d = DATA; imported = null; sample = false; $('file').value=''; initialize(); };

@@ -1,0 +1,4 @@
+interface:
+  display_name: "WarmBatch"
+  short_description: "Estimate KV reuse and reorder offline LLM requests"
+  default_prompt: "Use $warmbatch to estimate prefix-cache reuse in my independent offline requests and show whether reordering helps."
