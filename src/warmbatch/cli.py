@@ -9,7 +9,7 @@ import sys
 from pathlib import Path
 from typing import Any
 
-from . import __version__, plan
+from . import __version__, distribute, plan
 from .files import Record, inputs, lines, manifest, parse, read_records, restore, write_new
 from .report import render, summary
 
@@ -22,31 +22,49 @@ def _parser() -> argparse.ArgumentParser:
     commands = parser.add_subparsers(dest="action", required=True)
     demo = commands.add_parser("demo", help="simulate a built-in, shuffled document workload")
     order = commands.add_parser("plan", help="estimate first, optionally write reordered JSONL")
-    order.add_argument("input", type=Path)
+    split = commands.add_parser(
+        "split", help="balance cold-cache prefill across independent replicas"
+    )
+    split.add_argument(
+        "-o",
+        "--output",
+        type=Path,
+        required=True,
+        help="prefix for PREFIX.000.jsonl, ... and PREFIX.map.json",
+    )
+    split.add_argument("--workers", type=int, required=True, help="number of independent caches")
+    split.add_argument(
+        "--overhead", type=int, default=0, help="optional per-request cost in token equivalents"
+    )
     order.add_argument(
         "-o", "--output", type=Path, help="new JSONL path, also writes FILE.map.json"
     )
-    order.add_argument("--key-field", help="extra top-level cache domain field")
-    order.add_argument("--id-field", help="use unique top-level IDs to rejoin unordered outputs")
-    modes = order.add_mutually_exclusive_group()
-    modes.add_argument("--tokenizer", type=Path, help="trusted local Hugging Face tokenizer folder")
-    modes.add_argument(
-        "--bytes", action="store_true", help="approximate using raw UTF-8 prompt bytes"
-    )
-    for cmd in (demo, order):
+    for cmd in (order, split):
+        cmd.add_argument("input", type=Path)
+        cmd.add_argument("--key-field", help="extra top-level cache domain field")
+        cmd.add_argument("--id-field", help="use unique top-level IDs to rejoin unordered outputs")
+        modes = cmd.add_mutually_exclusive_group()
+        modes.add_argument(
+            "--tokenizer", type=Path, help="trusted local Hugging Face tokenizer folder"
+        )
+        modes.add_argument(
+            "--bytes", action="store_true", help="approximate using raw UTF-8 prompt bytes"
+        )
+    for cmd in (demo, order, split):
         cmd.add_argument(
             "--block-size", type=int, default=16, help="cache block width (default 16)"
         )
         cmd.add_argument("--window", type=int, help="reorder only within disjoint N-row chunks")
-        cmd.add_argument(
-            "--html", type=Path, help="write a new standalone, prompt-free HTML replay"
-        )
+        if cmd is not split:
+            cmd.add_argument(
+                "--html", type=Path, help="write a new standalone, prompt-free HTML replay"
+            )
         cmd.add_argument("--json", action="store_true", help="print machine-readable estimates")
         budget = cmd.add_mutually_exclusive_group()
         budget.add_argument(
             "--cache-tokens", type=int, help="KV slots, default fits longest request"
         )
-        if cmd is order:
+        if cmd is not demo:
             budget.add_argument("--cache-bytes", type=int, help="input byte budget in --bytes mode")
     undo = commands.add_parser("restore", help="put result JSONL back into original order")
     undo.add_argument("input", type=Path)
@@ -118,7 +136,7 @@ def _run(args: argparse.Namespace) -> int:
         print(f"Restored {len(records)} rows.")
         return 0
     records = []
-    byte_mode = args.action == "plan" and args.bytes
+    byte_mode = args.action != "demo" and args.bytes
     if args.action == "demo":
         result = plan(
             demo_rows(),
@@ -145,6 +163,38 @@ def _run(args: argparse.Namespace) -> int:
             window=args.window,
         )
     artifacts: list[tuple[Path, bytes]] = []
+    if args.action == "split":
+        shards = distribute(result, args.workers, overhead=args.overhead)
+        width = max(3, len(str(args.workers - 1)))
+        artifacts.append(
+            (Path(str(args.output) + ".map.json"), manifest(records, shards.order, args.id_field))
+        )
+        for i, batch in enumerate(shards.apply(records)):
+            artifacts.append((Path(f"{args.output}.{i:0{width}d}.jsonl"), lines(batch)))
+        write_new(artifacts)
+        unit = "bytes" if byte_mode else "tokens"
+        if args.json:
+            print(
+                json.dumps(
+                    {
+                        "unit": unit,
+                        "workers": args.workers,
+                        "capacity_per_worker": result.cache_tokens,
+                        "prefill": shards.prefill,
+                        "overhead": args.overhead,
+                        "loads": shards.loads,
+                        "rows": list(map(len, shards.indices)),
+                    }
+                )
+            )
+        else:
+            print(f"{args.workers} cold replicas · serial LRU estimate in {unit}")
+            for i, cost in enumerate(shards.prefill):
+                print(
+                    f"{artifacts[i + 1][0]}  {len(shards.indices[i])} rows  {cost:,} uncached  {shards.loads[i]:,} modeled load"
+                )
+            print(f"Wrote {artifacts[0][0]}. Join results in file order unless using IDs.")
+        return 0
     if args.action == "plan" and args.output is not None:
         artifacts.extend(
             [

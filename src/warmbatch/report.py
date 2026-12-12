@@ -33,7 +33,8 @@ def payload(p: Plan, *, byte_mode: bool = False) -> dict[str, Any]:
         **summary(p, byte_mode=byte_mode),
         "lengths": p.before.lengths,
         "before": p.before.runs,
-        "after": p.after.runs,
+        "order": p.candidate.order,
+        "after": p.candidate.runs,
     }
 
 

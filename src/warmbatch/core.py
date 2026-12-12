@@ -24,6 +24,7 @@ class Trace:
     lengths: tuple[int, ...]
     runs: tuple[tuple[Run, ...], ...]
     block_size: int
+    previous: tuple[tuple[int, ...], ...]  # previous slot per rank run, zero-based
 
     @property
     def total(self) -> int:
@@ -81,6 +82,7 @@ class Plan:
     after: Trace
     cache_tokens: int
     window: int
+    candidate: Trace
 
     @property
     def order(self) -> tuple[int, ...]:
@@ -177,6 +179,7 @@ def _trace(paths: list[_Path], order: tuple[int, ...], block: int, n_nodes: int)
     stack = _Recency(len(paths))
     last = [0] * n_nodes
     records: list[tuple[Run, ...]] = []
+    history: list[tuple[int, ...]] = []
     for t, index in enumerate(order, 1):
         p = paths[index]
         ids = p.blocks
@@ -199,7 +202,10 @@ def _trace(paths: list[_Path], order: tuple[int, ...], block: int, n_nodes: int)
         for node in ids:
             last[node] = t
         records.append(tuple(runs))
-    return Trace(order, tuple(paths[i].length for i in order), tuple(records), block)
+        history.append(tuple(old - 1 for old, _ in moves[: len(runs)]))
+    return Trace(
+        order, tuple(paths[i].length for i in order), tuple(records), block, tuple(history)
+    )
 
 
 def plan(
@@ -235,8 +241,8 @@ def plan(
         cache_tokens = before.minimum
     _positive("cache_tokens", cache_tokens)
     original_hits = before.cached(cache_tokens)
-    if original_hits == before.cached(before.saturation) or window == 1:
-        return Plan(before, before, cache_tokens, window)
+    if window == 1 or max(counts) < 2:
+        return Plan(before, before, cache_tokens, window, before)
 
     def shared(i: int) -> tuple[int, ...]:
         ids = paths[i].blocks
@@ -250,7 +256,8 @@ def plan(
         for start in range(0, n, window)
         for i in sorted(range(start, min(start + window, n)), key=shared)
     )
-    after = _trace(paths, order, block_size, len(counts))
-    if after.cached(cache_tokens) <= original_hits:
-        after = before
-    return Plan(before, after, cache_tokens, window)
+    if order == before.order:
+        return Plan(before, before, cache_tokens, window, before)
+    candidate = _trace(paths, order, block_size, len(counts))
+    after = candidate if candidate.cached(cache_tokens) > original_hits else before
+    return Plan(before, after, cache_tokens, window, candidate)
