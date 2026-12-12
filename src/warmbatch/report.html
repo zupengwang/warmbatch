@@ -1,0 +1,142 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="color-scheme" content="light">
+<meta name="theme-color" content="#f8f7f2">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src data:; style-src 'unsafe-inline'; script-src 'unsafe-inline'; connect-src 'none'; base-uri 'none'; form-action 'none'; object-src 'none'">
+<title>WarmBatch · Offline LLM prefix cache planner</title>
+<meta name="description" content="See how much prefill your LLM batch can skip. Replay KV cache budgets, reorder local JSONL, and put outputs back in order. No GPU or API key required.">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 38 38'%3E%3Crect width='38' height='38' rx='9' fill='%23192926'/%3E%3Cpath d='M5 11l6 16h4l4-11 4 11h4l6-16h-5l-3 10-4-10h-4l-4 10-3-10z' fill='%23ff7543'/%3E%3C/svg%3E">
+<style>/*STYLE*/</style>
+</head>
+<body>
+<header class="wrap top">
+  <a href="#home" class="logo" aria-label="WarmBatch home">
+    <svg width="36" height="32" viewBox="0 0 36 32" aria-hidden="true"><path fill="#ed592b" d="M0 5h6l5.5 16L15 11l-2-6h6l5.5 16L30 5h6l-8.2 23h-6.5L18 19l-3.2 9H8.2z"/></svg>
+    WarmBatch
+  </a>
+  <nav>
+    <a href="#method" class="wide" data-t="how">How it works</a>
+    <button class="lang" id="lang" type="button">中文</button>
+    <a class="repo" target="_blank" rel="noopener noreferrer" href="https://github.com/zupengwang/warmbatch">GitHub <span aria-hidden="true">↗</span></a>
+  </nav>
+</header>
+<main id="home" class="wrap">
+  <section class="intro">
+    <div class="pitch">
+      <div class="kicker"><span class="dot"></span><span data-t="tool">Offline LLM batch planner</span></div>
+      <h1><span data-t="head">Same prompts.</span><br><em data-t="accent">Less prefill.</em></h1>
+      <p data-t="lede">Keep shared prefixes in the KV cache by changing the order of independent requests. Leave every prompt intact.</p>
+      <div class="actions">
+        <button id="load" class="solid" type="button"><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M12 16V3m-5 5 5-5 5 5M4 14v6h16v-6"/></svg><span data-t="open">Open JSONL</span></button>
+        <a class="plain" href="#try"><span data-t="start">Use with Python</span><span aria-hidden="true">↓</span></a>
+      </div>
+    </div>
+    <aside id="evidence" class="evidence" hidden>
+      <div class="eyebrow" data-t="real">Measured on RTX 3090</div>
+      <div class="speed"><strong id="ratio"></strong><span data-t="vs">speedup vs.<br>shuffled input</span></div>
+      <div id="times"></div>
+      <p class="fine"><span data-t="trial">Median of 6 cold runs per order · 144 SQuAD requests · 256 MiB KV · Qwen2.5-1.5B · vLLM 0.28.0.</span> <a href="#protocol" data-t="limits">See limits</a></p>
+    </aside>
+    <aside class="evidence" id="local-summary" hidden>
+      <div class="eyebrow" data-t="savedLabel">Modeled prefill reduction</div>
+      <div class="speed"><strong id="local-result"></strong></div>
+      <p class="fine" id="local-caption"></p>
+    </aside>
+  </section>
+  <noscript>Enable JavaScript to replay this self-contained report.</noscript>
+  <section class="lab" id="lab" aria-labelledby="lab-title">
+    <div class="lab-heading">
+      <div><div class="eyebrow" data-t="estimate">Serial LRU estimate</div>
+        <h2 id="lab-title" data-t="replay">Cache replay</h2></div>
+      <div class="sample"><span id="source"></span><button class="ghost" id="reset" data-t="reset" type="button">Reset</button></div>
+    </div>
+    <div class="boards">
+      <article>
+        <div class="line"><h3 data-t="incoming">Input order</h3><b class="number" id="left-count"></b></div>
+        <div class="matrix" id="left" role="img" aria-label="Original request order"></div>
+      </article>
+      <article>
+        <div class="line"><h3>WarmBatch</h3><b class="number" id="right-count"></b></div>
+        <div class="matrix" id="right" role="img" aria-label="Planned request order"></div>
+      </article>
+    </div>
+    <div class="legend">
+      <span><i class="chip hot"></i><span data-t="compute">Compute</span></span>
+      <span><i class="chip hit"></i><span data-t="reuse">Reuse</span></span>
+      <span id="granularity"></span>
+      <button class="ghost" id="play" type="button" data-t="play">▶ Replay</button>
+    </div>
+    <div class="inspector">
+      <label for="capacity" class="line"><span data-t="budget">KV cache budget</span><output id="budget" for="capacity"></output></label>
+      <input type="range" min="1" max="99" value="30" id="capacity">
+      <div class="line ticks"><span id="small"></span><button type="button" id="default" data-t="default">Use initial budget</button><span id="large"></span></div>
+    </div>
+    <div class="summary"><div class="improve"><strong id="saving"></strong><span id="phrase"></span></div><div class="explain" id="explain" aria-live="polite"></div></div>
+    <div class="exports" id="exports" hidden>
+      <p id="note"></p>
+      <div class="buttons"><button class="ghost" id="saveOrder" data-t="ordered" type="button">Save reordered JSONL</button>
+      <button class="ghost" id="saveMap" data-t="map" type="button">Save restore map</button></div>
+    </div>
+  </section>
+  <section class="curvebox">
+    <div><div class="eyebrow" data-t="sizing">Cache sizing</div>
+      <h2 data-t="curveTitle">When does order stop mattering?</h2>
+      <p id="curveText"></p>
+      <div class="curvelegend"><span><i></i><span data-t="incoming">Input order</span></span><span><i></i>WarmBatch</span></div>
+    </div>
+    <div class="chart"><svg viewBox="0 0 520 212" id="curve" role="img" aria-label="Prefill at different KV cache budgets"></svg></div>
+  </section>
+  <section class="text-section" id="protocol" hidden>
+    <div><div class="eyebrow" data-t="bench">Benchmark notes</div><h2 data-t="evidenceTitle">What the GPU measured</h2></div>
+    <div class="copy"><p data-t="benchP">The same 24 articles appear in six questions each, shuffled into 144 independent requests. A full token sort also works here. Time includes planning, inference and order restoration. Tokenization and model load are excluded.</p>
+      <p data-t="drift">All input token sequences matched. Greedy decoding still changed 3–4 of 144 answers per planned run versus the first input run. Original-order repeats changed 0–2. Compare outputs before adopting a new schedule.</p>
+      <a href="https://github.com/zupengwang/warmbatch/tree/main/benchmarks" target="_blank" rel="noopener noreferrer" data-t="raw">Methods, controls and raw trials ↗</a>
+    </div>
+  </section>
+  <section class="text-section" id="try">
+    <div><div class="eyebrow">Python 3.10+</div><h2 data-t="use">Run it locally</h2></div>
+    <div class="copy"><p data-t="install">The core runs on the standard library. Try the bundled example, then pass pretokenized JSONL or a local tokenizer directory.</p>
+      <div class="code"><button class="ghost" id="copy" data-t="copy" type="button">Copy</button><pre id="commands">python -m pip install "warmbatch @ https://github.com/zupengwang/warmbatch/releases/download/v0.1.0/warmbatch-0.1.0-py3-none-any.whl"
+warmbatch demo --html replay.html</pre></div>
+      <details><summary data-t="python">Python integration</summary>
+        <pre>from warmbatch import plan
+
+p = plan([r["prompt_token_ids"] for r in requests],
+         cache_tokens=8192)
+outputs = llm.generate(p.apply(requests), params)
+results = p.restore(outputs)</pre>
+      </details>
+    </div>
+  </section>
+  <section class="text-section" id="method">
+    <div><div class="eyebrow" data-t="guide">Working assumptions</div><h2 data-t="how">How it works</h2></div>
+    <div class="copy">
+      <details open><summary data-t="q1">Which requests benefit?</summary><p data-t="a1">Independent requests with long shared prefixes that get evicted between uses. Keep dependent turns, streaming traffic and stateful tools in order. Use separate cache domains for different models, adapters or tenants.</p></details>
+      <details><summary data-t="q2">How is reuse estimated?</summary><p data-t="a2">WarmBatch groups repeated full-block prefixes and counts the cache slots needed to reuse each block. The model starts cold, processes one request at a time and leaves one token for logits. It excludes decode, concurrent pinning and engine-specific policies. A tie keeps the input order.</p></details>
+      <details><summary data-t="q3">What leaves my browser?</summary><p data-t="a3">The page makes no analysis requests. It processes input in this tab, without analytics, a server or local storage. Files you explicitly save can contain private text. The map records row indices. A report can still reveal lengths, order and shared-prefix patterns.</p></details>
+      <details><summary data-t="q4">How do I restore outputs?</summary><p data-t="a4">Save both files. Run the ordered requests and return one JSON object per execution slot, in that order. Then run the command below. For out-of-order APIs use the Python CLI with --id-field when planning.</p>
+        <pre>warmbatch restore answers.jsonl --map warmbatch.map.json -o restored.jsonl
+warmbatch verify baseline.jsonl restored.jsonl --field answer</pre>
+      </details>
+    </div>
+  </section>
+</main>
+<footer class="wrap"><span>WarmBatch · v0.1.0</span><span>Apache-2.0</span><a href="https://github.com/zupengwang/warmbatch/issues" target="_blank" rel="noopener noreferrer" data-t="feedback">Report an issue ↗</a></footer>
+<dialog id="importer" aria-labelledby="importtitle">
+  <div class="line"><h2 id="importtitle" data-t="open">Open JSONL</h2><button id="close" type="button" aria-label="Close" class="x">×</button></div>
+  <p data-t="formats">Use one object per line with prompt_token_ids, or plain prompt for a rough UTF-8 byte estimate. Nested body is supported. Use the CLI for chat templates or custom cache domains.</p>
+  <pre>{"prompt_token_ids":[8,3,2,6,7]}
+{"prompt_token_ids":[8,3,2,6,9]}</pre>
+  <div class="fields"><label><span data-t="block">Block size</span><select id="block"><option>2</option><option>4</option><option>8</option><option selected>16</option><option>32</option><option>64</option><option>128</option></select></label>
+    <label><span data-t="window">Reorder window</span><select id="window"><option value="0" data-t="all">Full batch</option><option>8</option><option>32</option><option>128</option><option>512</option></select></label></div>
+  <label class="drop" id="drop"><input type="file" id="file" accept=".jsonl,.ndjson,.txt,application/x-ndjson"><b data-t="file">Choose or drop a file</b><span data-t="size">Local only · up to 10 MiB / 20,000 requests</span></label>
+  <p class="error" id="error" role="alert" hidden></p>
+  <button id="example" class="plain" type="button" data-t="example">Try a sample JSONL instead →</button>
+</dialog>
+<script>/*ENGINE*/</script>
+<script>const DATA = /*DATA*/null; /*APP*/</script>
+</body>
+</html>

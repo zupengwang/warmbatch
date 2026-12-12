@@ -1,0 +1,177 @@
+"""Command-line interface for WarmBatch."""
+
+from __future__ import annotations
+
+import argparse
+import json
+import random
+import sys
+from pathlib import Path
+from typing import Any
+
+from . import __version__, plan
+from .files import Record, inputs, lines, manifest, parse, read_records, restore, write_new
+from .report import render, summary
+
+
+def _parser() -> argparse.ArgumentParser:
+    parser = argparse.ArgumentParser(
+        prog="warmbatch", description="Plan prefix-friendly LLM batches."
+    )
+    parser.add_argument("--version", action="version", version=f"%(prog)s {__version__}")
+    commands = parser.add_subparsers(dest="action", required=True)
+    demo = commands.add_parser("demo", help="simulate a built-in, shuffled document workload")
+    order = commands.add_parser("plan", help="estimate first, optionally write reordered JSONL")
+    order.add_argument("input", type=Path)
+    order.add_argument(
+        "-o", "--output", type=Path, help="new JSONL path, also writes FILE.map.json"
+    )
+    order.add_argument("--key-field", help="extra top-level cache domain field")
+    order.add_argument("--id-field", help="use unique top-level IDs to rejoin unordered outputs")
+    modes = order.add_mutually_exclusive_group()
+    modes.add_argument("--tokenizer", type=Path, help="trusted local Hugging Face tokenizer folder")
+    modes.add_argument(
+        "--bytes", action="store_true", help="approximate using raw UTF-8 prompt bytes"
+    )
+    for cmd in (demo, order):
+        cmd.add_argument(
+            "--block-size", type=int, default=16, help="cache block width (default 16)"
+        )
+        cmd.add_argument("--window", type=int, help="reorder only within disjoint N-row chunks")
+        cmd.add_argument(
+            "--html", type=Path, help="write a new standalone, prompt-free HTML replay"
+        )
+        cmd.add_argument("--json", action="store_true", help="print machine-readable estimates")
+        budget = cmd.add_mutually_exclusive_group()
+        budget.add_argument(
+            "--cache-tokens", type=int, help="KV slots, default fits longest request"
+        )
+        if cmd is order:
+            budget.add_argument("--cache-bytes", type=int, help="input byte budget in --bytes mode")
+    undo = commands.add_parser("restore", help="put result JSONL back into original order")
+    undo.add_argument("input", type=Path)
+    undo.add_argument("--map", required=True, type=Path)
+    undo.add_argument("-o", "--output", required=True, type=Path)
+    compare = commands.add_parser("verify", help="compare two aligned JSONL files, exit 1 on drift")
+    compare.add_argument("reference", type=Path)
+    compare.add_argument("candidate", type=Path)
+    compare.add_argument("--field", help="only compare this top-level field")
+    compare.add_argument("--json", action="store_true")
+    return parser
+
+
+def demo_rows() -> list[list[int]]:
+    rows = [
+        [7] * 32 + [doc + 20] * (640 + 64 * (doc % 4)) + [200 + q] * (15 + q)
+        for doc in range(12)
+        for q in range(6)
+    ]
+    random.Random(42).shuffle(rows)
+    return rows
+
+
+def _verify(args: argparse.Namespace) -> int:
+    left, right = read_records(args.reference), read_records(args.candidate)
+    if len(left) != len(right):
+        raise ValueError("files have different row counts")
+
+    def value(record: Record) -> str:
+        field = args.field
+        if field is not None and field not in record.value:
+            raise ValueError(f"missing field {field!r}")
+        data = record.value if field is None else record.value[field]
+        return json.dumps(data, sort_keys=True, separators=(",", ":"))
+
+    changed = [
+        i for i, (a, b) in enumerate(zip(left, right, strict=True), 1) if value(a) != value(b)
+    ]
+    if args.json:
+        print(json.dumps({"rows": len(left), "changed": len(changed), "lines": changed}))
+    else:
+        print(f"{len(left) - len(changed)}/{len(left)} results match")
+        if changed:
+            print("First changed lines:", ", ".join(map(str, changed[:10])))
+    return int(bool(changed))
+
+
+def _print_summary(stats: dict[str, Any]) -> None:
+    unit = stats["unit"]
+    a, b = stats["prefill_before"], stats["prefill_after"]
+    print(f"{stats['requests']:,} requests · {stats['capacity']:,} {unit} · serial LRU estimate")
+    print(f"Uncached input   {a:,} → {b:,} {unit}  ({(a - b) / a:.1%} less)")
+    equivalent = stats["original_capacity_for_same_hits"]
+    if equivalent is not None and equivalent > stats["capacity"]:
+        print(f"Original order needs {equivalent:,} {unit} of capacity for the same reuse.")
+    if a == b:
+        print("Keeping the input order. No estimated improvement at this budget.")
+    if unit == "bytes":
+        print("UTF-8 proxy only. Token boundaries and KV memory sizes differ.")
+
+
+def _run(args: argparse.Namespace) -> int:
+    if args.action == "verify":
+        return _verify(args)
+    if args.action == "restore":
+        mapping = parse(args.map.read_bytes(), "map")
+        records = restore(read_records(args.input), mapping)
+        write_new([(args.output, lines(records))])
+        print(f"Restored {len(records)} rows.")
+        return 0
+    records = []
+    byte_mode = args.action == "plan" and args.bytes
+    if args.action == "demo":
+        result = plan(
+            demo_rows(),
+            cache_tokens=4096 if args.cache_tokens is None else args.cache_tokens,
+            block_size=args.block_size,
+            window=args.window,
+        )
+    else:
+        if (byte_mode and args.cache_tokens is not None) or (
+            not byte_mode and args.cache_bytes is not None
+        ):
+            raise ValueError("use --cache-bytes with --bytes, otherwise use --cache-tokens")
+        if args.id_field is not None and args.output is None:
+            raise ValueError("--id-field requires -o to write the ID map")
+        records = read_records(args.input)
+        rows, keys = inputs(
+            records, byte_mode=byte_mode, tokenizer=args.tokenizer, key=args.key_field
+        )
+        result = plan(
+            rows,
+            keys=keys,
+            cache_tokens=args.cache_bytes if byte_mode else args.cache_tokens,
+            block_size=args.block_size,
+            window=args.window,
+        )
+    artifacts: list[tuple[Path, bytes]] = []
+    if args.action == "plan" and args.output is not None:
+        artifacts.extend(
+            [
+                (
+                    Path(str(args.output) + ".map.json"),
+                    manifest(records, result.order, args.id_field),
+                ),
+                (args.output, lines(result.apply(records))),
+            ]
+        )
+    if args.html is not None:
+        artifacts.append((args.html, render(result, byte_mode=byte_mode).encode("utf-8")))
+    write_new(artifacts)
+    stats = summary(result, byte_mode=byte_mode)
+    if args.json:
+        print(json.dumps(stats))
+    else:
+        _print_summary(stats)
+        for path, _ in artifacts:
+            print(f"Wrote {path}")
+    return 0
+
+
+def main(argv: list[str] | None = None) -> int:
+    args = _parser().parse_args(argv)
+    try:
+        return _run(args)
+    except (ValueError, OSError) as exc:
+        print(f"warmbatch: {exc}", file=sys.stderr)
+        return 2

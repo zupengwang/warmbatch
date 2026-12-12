@@ -1,0 +1,50 @@
+[build-system]
+requires = ["hatchling>=1.26"]
+build-backend = "hatchling.build"
+
+[project]
+name = "warmbatch"
+version = "0.1.0"
+description = "Plan cache-friendly offline LLM batches and size their prefix cache without a GPU."
+readme = "README.md"
+requires-python = ">=3.10"
+license = "Apache-2.0"
+license-files = ["LICENSE"]
+authors = [{ name = "WarmBatch contributors" }]
+keywords = ["llm", "vllm", "prefix-caching", "kv-cache", "inference"]
+classifiers = [
+  "Programming Language :: Python :: 3",
+  "Programming Language :: Python :: 3 :: Only",
+  "Operating System :: OS Independent",
+  "Topic :: Scientific/Engineering :: Artificial Intelligence",
+]
+dependencies = []
+
+[project.optional-dependencies]
+tokenizer = ["transformers>=4.48,<6"]
+
+[project.scripts]
+warmbatch = "warmbatch.cli:main"
+
+[project.urls]
+Repository = "https://github.com/zupengwang/warmbatch"
+Demo = "https://zupengwang.github.io/warmbatch/"
+Issues = "https://github.com/zupengwang/warmbatch/issues"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/warmbatch"]
+
+[tool.hatch.build.targets.sdist]
+include = ["src", "tests", "LICENSE", "README.md", "README.zh-CN.md", "pyproject.toml"]
+
+[tool.ruff]
+line-length = 100
+target-version = "py310"
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "UP", "B", "SIM", "RUF"]
+ignore = ["E501"]
+
+[tool.mypy]
+python_version = "3.10"
+strict = true
