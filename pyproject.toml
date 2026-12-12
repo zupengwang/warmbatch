@@ -28,7 +28,7 @@ warmbatch = "warmbatch.cli:main"
 
 [project.urls]
 Repository = "https://github.com/zupengwang/warmbatch"
-Demo = "https://zupengwang.github.io/warmbatch/"
+Demo = "https://zupix.me/warmbatch/"
 Issues = "https://github.com/zupengwang/warmbatch/issues"
 
 [tool.hatch.build.targets.wheel]

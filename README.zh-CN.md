@@ -2,9 +2,9 @@
 
 **离线推理之前，先算算换个执行顺序能省下多少重复计算。**
 
-[在线演示](https://zupengwang.github.io/warmbatch/#zh) · [English](README.md) · [下载](https://github.com/zupengwang/warmbatch/releases/latest) · [实测数据](benchmarks/README.md) · [Agent Skill](skills/warmbatch/SKILL.md)
+[在线演示](https://zupix.me/warmbatch/#zh) · [English](README.md) · [下载](https://github.com/zupengwang/warmbatch/releases/latest) · [实测数据](benchmarks/README.md) · [Agent Skill](skills/warmbatch/SKILL.md)
 
-[![144 条打乱顺序的 SQuAD 请求，单张 RTX 3090，原序 11.97 秒，WarmBatch 5.57 秒，普通排序 5.49 秒。](docs/preview.svg)](https://zupengwang.github.io/warmbatch/#zh)
+[![144 条打乱顺序的 SQuAD 请求，单张 RTX 3090，原序 11.97 秒，WarmBatch 5.57 秒，普通排序 5.49 秒。](docs/preview.svg)](https://zupix.me/warmbatch/#zh)
 
 假设有 24 篇文档，每篇要回答 6 个问题。把问题全部打乱，同一篇文档可能要重复读好几次。让相关问题挨着执行，推理引擎就有机会在缓存被淘汰前复用公共前缀。WarmBatch 先估算是否值得重排，再生成新顺序，并把结果还原到输入行。
 
@@ -12,7 +12,9 @@
 
 ## 不用 GPU 就能试
 
-打开[交互演示](https://zupengwang.github.io/warmbatch/#zh)，把缓存滑块拖到最右边。只要缓存能容纳需要的前缀，原序和重排的差距就会消失。页面支持在浏览器内分析自己的 JSONL，也可[下载单文件 HTML](https://github.com/zupengwang/warmbatch/releases/download/v0.1.0/warmbatch.html) 后断网使用。
+打开[交互演示](https://zupix.me/warmbatch/#zh)，把缓存滑块拖到最右边。只要缓存能容纳需要的前缀，原序和重排的差距就会消失。页面支持在浏览器内分析自己的 JSONL，也可[下载单文件 HTML](https://github.com/zupengwang/warmbatch/releases/download/v0.1.0/warmbatch.html) 后断网使用。
+
+点击“保存对比图 PNG”，可在浏览器内生成一张只含模拟汇总数字的图片。请在分享前确认这些数字可以公开。
 
 远程机器可下载[单文件 CLI](https://github.com/zupengwang/warmbatch/releases/download/v0.1.0/warmbatch.pyz)，直接运行 `python3 warmbatch.pyz demo --html replay.html`。要在项目里调用 Python 接口，可在仓库目录执行 `python -m pip install .`，或安装发布的 wheel。
 
@@ -97,7 +99,7 @@ warmbatch restore joined.jsonl --map shard.map.json -o original.jsonl
 
 单张 RTX 3090，Qwen2.5-1.5B-Instruct，vLLM 0.28.0。主测试将 KV 缓存限制在 256 MiB，每条最多生成 8 个 token。相同的 144 条 SQuAD 派生请求，每种顺序清空缓存测 6 轮。中位耗时分别为打乱顺序 **11.97 秒**、普通 token 字典序排序 **5.49 秒**、WarmBatch **5.57 秒**。模拟命中量从 57,648 提升到 171,872，实测中位命中量从 58,800 提升到 171,872。
 
-[切换到 7B 实测](https://zupengwang.github.io/warmbatch/#zh-7b)。同一张卡，Qwen2.5-7B-Instruct，vLLM 自动分配 KV 缓存，176 条请求，每种顺序测 3 轮。中位耗时从打乱顺序的 **121.03 秒降到 50.61 秒**（2.39 倍），普通排序为 50.21 秒。以首轮原序为基准，每轮重排有 1–2 条生成结果不同。在缓存充足和已分组的两组对照中，规划器保留了输入顺序。
+[切换到 7B 实测](https://zupix.me/warmbatch/#zh-7b)。同一张卡，Qwen2.5-7B-Instruct，vLLM 自动分配 KV 缓存，176 条请求，每种顺序测 3 轮。中位耗时从打乱顺序的 **121.03 秒降到 50.61 秒**（2.39 倍），普通排序为 50.21 秒。以首轮原序为基准，每轮重排有 1–2 条生成结果不同。在缓存充足和已分组的两组对照中，规划器保留了输入顺序。
 
 **输入不变，输出仍可能改变。** 所有送入模型的 token 序列均已逐条校验。在 1.5B 主测试中，即使贪心解码，相对首轮原序结果，每轮重排仍有 3–4 条输出不同，原序复跑也有 0–2 条不同。可用 `warmbatch verify baseline.jsonl restored.jsonl --field answer --json` 核对。退出码 0 表示一致，1 表示有变化，2 表示输入有误。
 

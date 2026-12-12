@@ -52,6 +52,7 @@ def _page(data: dict[str, Any]) -> str:
         asset("report.html")
         .replace("/*STYLE*/", asset("style.css"))
         .replace("/*ENGINE*/", asset("engine.js"))
+        .replace("/*CARD*/", asset("card.js"))
         .replace("/*APP*/", asset("app.js"))
         .replace("/*DATA*/null", obj.replace("<", r"\u003c"))
     )

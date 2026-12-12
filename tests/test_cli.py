@@ -149,6 +149,7 @@ class TestCli(unittest.TestCase):
             str(self.input),
             "/*DATA*/",
             "/*APP*/",
+            "/*CARD*/",
             "/*STYLE*/",
             "/*ENGINE*/",
         ):

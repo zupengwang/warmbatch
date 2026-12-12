@@ -34,6 +34,7 @@ jobs:
           python scripts/build_site.py --check
           python scripts/build_preview.py --check
           node --check src/warmbatch/engine.js
+          node --check src/warmbatch/card.js
           node --check src/warmbatch/app.js
       - name: Exercise offline artifacts
         run: |

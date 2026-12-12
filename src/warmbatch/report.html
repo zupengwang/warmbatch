@@ -89,6 +89,10 @@
       <p id="diagnosis"></p>
       <p data-t="breaknote">Only previously seen blocks lost to capacity can benefit from a larger cache in the same order. First uses and divergent prefixes count as unseen. The final block must be computed. These are serial estimates, without engine telemetry.</p>
     </details>
+    <div class="card-export">
+      <button type="button" id="saveCard" class="ghost" data-t="saveCard">Save comparison PNG</button>
+      <span id="cardHint" data-t="cardHint" role="status">Aggregate counts only. Review the numbers before sharing.</span>
+    </div>
     <div class="exports" id="exports" hidden>
       <p id="note"></p>
       <div class="buttons"><button class="ghost" id="saveOrder" data-t="ordered" type="button">Save reordered JSONL</button>
@@ -151,6 +155,7 @@ warmbatch verify baseline.jsonl restored.jsonl --field answer</pre>
   <button id="example" class="plain" type="button" data-t="example">Try a sample JSONL instead →</button>
 </dialog>
 <script>/*ENGINE*/</script>
+<script>/*CARD*/</script>
 <script>const DATA = /*DATA*/null; /*APP*/</script>
 </body>
 </html>

@@ -31,8 +31,8 @@ def site():
     social = """<meta property="og:type" content="website">
 <meta property="og:title" content="WarmBatch · Same prompts. Less prefill.">
 <meta property="og:description" content="Replay shared LLM prefixes, find the cache budget that matters, and reorder a batch locally.">
-<meta property="og:url" content="https://zupengwang.github.io/warmbatch/">
-<meta property="og:image" content="https://zupengwang.github.io/warmbatch/social.png">
+<meta property="og:url" content="https://zupix.me/warmbatch/">
+<meta property="og:image" content="https://zupix.me/warmbatch/social.png">
 <meta property="og:image:width" content="1200">
 <meta property="og:image:height" content="630">
 <meta name="twitter:card" content="summary_large_image">"""

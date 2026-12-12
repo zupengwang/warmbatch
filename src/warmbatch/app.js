@@ -8,7 +8,7 @@
     trial: '每种顺序清空前缀缓存后测 6 轮，取中位数。144 条 SQuAD 请求，256 MiB KV 缓存，Qwen2.5-1.5B，vLLM 0.28.0。',
     limits: '适用条件', savedLabel: '预计减少的预填充量', estimate: '串行 LRU 模拟', replay: '缓存回放',
     reset: '重置', incoming: '输入顺序', compute: '需计算', reuse: '可复用', play: '▶ 回放',
-    misses: '为什么没命中缓存？',
+    misses: '为什么没命中缓存？', saveCard: '保存对比图 PNG', cardHint: '只含汇总数字，分享前请检查。',
     breaknote: '顺序不变时，扩大缓存只能找回因容量不足被淘汰的块。首次出现或前缀不匹配都计入未见过的块。末块需计算。以上归因来自串行模拟，不读取引擎内部状态。',
     budget: 'KV 缓存容量', default: '恢复初始容量', ordered: '保存重排后的 JSONL', map: '保存恢复索引',
     sizing: '缓存容量分析', curveTitle: '多大的缓存能消除顺序差异？', bench: '实测说明',
@@ -316,14 +316,32 @@
     } catch { showError('invalid'); }
   }
   function save(name, data) {
-    const url = URL.createObjectURL(new Blob([data],{type:'application/octet-stream'}));
+    const url = URL.createObjectURL(data instanceof Blob ? data : new Blob([data],{type:'application/octet-stream'}));
     const a = document.createElement('a');
     a.href = url; a.download = name; document.body.append(a); a.click(); a.remove();
     setTimeout(() => URL.revokeObjectURL(url), 30000);
   }
+  $('saveCard').onclick = () => {
+    const failed = () => label('cardHint',tr('Unable to save PNG in this browser.','此浏览器无法保存 PNG。'));
+    label('cardHint',tr(en.cardHint,zh.cardHint));
+    try {
+      const canvas = comparisonCard({
+        requests:d.requests, capacity:cap, total:d.total,
+        input:result.input, planned:result.planned, bytes:d.unit==='bytes', zh:chinese,
+        example:isSite && !imported ? (large ? 'large' : 'small') : ''
+      });
+      canvas.toBlob(blob => blob ? save('warmbatch-estimate.png',blob) : failed(), 'image/png');
+    } catch { failed(); }
+  };
   $('saveOrder').onclick = () => save('warmbatch.jsonl', result.order.map(i=>imported[i]).join('\n')+'\n');
   $('saveMap').onclick = () => save('warmbatch.map.json', JSON.stringify({format:'warmbatch/1',order:result.order})+'\n');
-  $('lang').onclick = () => { chinese = !chinese; language(); refresh(); };
+  // Only the public example and language are reflected in a shareable link.
+  function rememberView() {
+    if (!isSite || !/^https?:$/.test(location.protocol)) return;
+    const hash = large ? (chinese ? '#zh-7b' : '#7b') : (chinese ? '#zh' : '#en');
+    if (location.hash !== hash) history.replaceState(null, '', hash);
+  }
+  $('lang').onclick = () => { chinese = !chinese; language(); refresh(); rememberView(); };
   $('capacity').oninput = refresh;
   $('curve').onclick = event => {
     const box = $('curve').getBoundingClientRect(), slider = $('capacity');
@@ -341,9 +359,17 @@
     if (large === big && !imported) return;
     large = big;
     language();
+    rememberView();
     if (!imported) reset();
     else refresh();
   }
+  window.addEventListener('hashchange', () => {
+    if (!isSite || !['#en','#zh','#7b','#zh-7b'].includes(location.hash)) return;
+    chinese = location.hash.startsWith('#zh');
+    const big = location.hash.endsWith('7b');
+    if (big !== large) selectModel(big);
+    else { language(); refresh(); }
+  });
   $('smallModel').onclick = () => selectModel(false);
   $('largeModel').onclick = () => selectModel(true);
   $('reset').onclick = reset;

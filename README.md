@@ -2,9 +2,9 @@
 
 **Find out whether reordering an offline LLM batch is worth it before you rent a GPU.**
 
-[Try the interactive replay](https://zupengwang.github.io/warmbatch/) · [中文](README.zh-CN.md) · [Download](https://github.com/zupengwang/warmbatch/releases/latest) · [Benchmarks](benchmarks/README.md) · [Agent skill](skills/warmbatch/SKILL.md)
+[Try the interactive replay](https://zupix.me/warmbatch/) · [中文](README.zh-CN.md) · [Download](https://github.com/zupengwang/warmbatch/releases/latest) · [Benchmarks](benchmarks/README.md) · [Agent skill](skills/warmbatch/SKILL.md)
 
-[![Measured on an RTX 3090. Six cold-cache runs per order, 144 shuffled SQuAD requests. Shuffled 11.97 seconds, WarmBatch 5.57 seconds, token sort 5.49 seconds.](docs/preview.svg)](https://zupengwang.github.io/warmbatch/)
+[![Measured on an RTX 3090. Six cold-cache runs per order, 144 shuffled SQuAD requests. Shuffled 11.97 seconds, WarmBatch 5.57 seconds, token sort 5.49 seconds.](docs/preview.svg)](https://zupix.me/warmbatch/)
 
 Imagine answering six questions about each of 24 documents. Shuffle the questions and the model may read a document six times. Run related questions together and it can reuse most of that work. WarmBatch estimates the difference at your cache budget, groups independent requests when it helps, and restores the caller's order.
 
@@ -12,7 +12,9 @@ Imagine answering six questions about each of 24 documents. Shuffle the question
 
 ## Try it in a minute
 
-[Open the demo](https://zupengwang.github.io/warmbatch/) and move the budget slider to the right. The two sides converge when the cache holds enough prefixes. Open your own JSONL in the same tab or [download the standalone HTML](https://github.com/zupengwang/warmbatch/releases/download/v0.1.0/warmbatch.html) to run offline.
+[Open the demo](https://zupix.me/warmbatch/) and move the budget slider to the right. The two sides converge when the cache holds enough prefixes. Open your own JSONL in the same tab or [download the standalone HTML](https://github.com/zupengwang/warmbatch/releases/download/v0.1.0/warmbatch.html) to run offline.
+
+**Save comparison PNG** produces a shareable chart of simulated work using aggregate counts only. Review those figures before sharing.
 
 For a remote machine, download the [single-file CLI](https://github.com/zupengwang/warmbatch/releases/download/v0.1.0/warmbatch.pyz) and run `python3 warmbatch.pyz demo --html replay.html`. For a Python project, install the release wheel or run `python -m pip install .` from this repository.
 
@@ -106,7 +108,7 @@ Try [the CPU-only example](examples/replicas.py). On a skewed synthetic batch, t
 
 On one RTX 3090, the **same 144 SQuAD-derived inputs** took 11.97 s shuffled, 5.49 s in lexicographic token order and 5.57 s with WarmBatch (medians of six runs per order, Qwen2.5-1.5B-Instruct, vLLM 0.28.0, 256 MiB KV, up to 8 generated tokens). The cache was deliberately constrained. The planner predicted 57,648 → 171,872 cached tokens. The engine reported median 58,800 → 171,872. The GPU time improvement is workload-specific.
 
-[With the 7B model and automatically sized KV](https://zupengwang.github.io/warmbatch/#7b), the 176-request workload took **121.03 s shuffled → 50.61 s planned** (2.39×), with token sort at 50.21 s. Three cold-cache runs per order, Qwen2.5-7B-Instruct on the same GPU. The planned runs differed from the first shuffled run on 1–2 generated sequences each. With ample cache or already grouped requests, the planner kept the input order.
+[With the 7B model and automatically sized KV](https://zupix.me/warmbatch/#7b), the 176-request workload took **121.03 s shuffled → 50.61 s planned** (2.39×), with token sort at 50.21 s. Three cold-cache runs per order, Qwen2.5-7B-Instruct on the same GPU. The planned runs differed from the first shuffled run on 1–2 generated sequences each. With ample cache or already grouped requests, the planner kept the input order.
 
 **Results may change.** We verified every submitted prompt token sequence after restoring order. Even with greedy decoding on the 1.5B model, 3–4 of 144 generated sequences differed per planned run from the first input-order run. Input-order repeats differed on 0–2. Check aligned outputs with `warmbatch verify baseline.jsonl restored.jsonl --field answer --json`. Exit codes are 0 for a match, 1 for drift and 2 for invalid input.
 

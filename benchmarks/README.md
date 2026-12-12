@@ -2,7 +2,7 @@
 
 We tested three submission orders on one 24 GB RTX 3090, starting each timed generation with an empty prefix cache. All three orders carry identical inputs. The largest gain here comes from **bringing related requests together**. A plain lexicographic token sort was slightly faster than WarmBatch on both shuffled SQuAD examples. Use it as a baseline.
 
-[Try the 1.5B replay](https://zupengwang.github.io/warmbatch/) · [Try the 7B replay](https://zupengwang.github.io/warmbatch/#7b) · [Read the model assumptions](../ALGORITHM.md)
+[Try the 1.5B replay](https://zupix.me/warmbatch/) · [Try the 7B replay](https://zupix.me/warmbatch/#7b) · [Read the model assumptions](../ALGORITHM.md)
 
 ## All 81 timed runs
 
