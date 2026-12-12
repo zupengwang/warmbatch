@@ -36,7 +36,11 @@
       </div>
     </div>
     <aside id="evidence" class="evidence" hidden>
-      <div class="eyebrow" data-t="real">Measured on RTX 3090</div>
+      <div class="line results-nav"><div class="eyebrow" data-t="real">RTX 3090 test</div>
+        <div class="switch" role="group" aria-label="Qwen2.5">
+          <button id="smallModel" type="button" aria-pressed="true">1.5B</button><button id="largeModel" type="button" aria-pressed="false">7B</button>
+        </div>
+      </div>
       <div class="speed"><strong id="ratio"></strong><span data-t="vs">speedup over shuffled input</span></div>
       <div id="times"></div>
       <p class="fine"><span data-t="trial">Median of 6 cold-cache runs per order · 144 SQuAD requests · 256 MiB KV · Qwen2.5-1.5B · vLLM 0.28.0.</span> <a href="#protocol" data-t="limits">See limits</a></p>
@@ -76,6 +80,15 @@
       <div class="line ticks"><span id="small"></span><button type="button" id="default" data-t="default">Use initial budget</button><span id="large"></span></div>
     </div>
     <div class="summary"><div class="improve"><strong id="saving"></strong><span id="phrase"></span></div><div class="explain" id="explain" aria-live="polite"></div></div>
+    <details class="breakdown" id="breakdown">
+      <summary data-t="misses">Why did the cache miss?</summary>
+      <table>
+        <thead><tr><th scope="col" id="countUnit"></th><th scope="col" data-t="incoming">Input order</th><th scope="col">WarmBatch</th></tr></thead>
+        <tbody id="attribution"></tbody>
+      </table>
+      <p id="diagnosis"></p>
+      <p data-t="breaknote">Only previously seen blocks lost to capacity can benefit from a larger cache in the same order. First uses and divergent prefixes count as unseen. The final block must be computed. These are serial estimates, without engine telemetry.</p>
+    </details>
     <div class="exports" id="exports" hidden>
       <p id="note"></p>
       <div class="buttons"><button class="ghost" id="saveOrder" data-t="ordered" type="button">Save reordered JSONL</button>

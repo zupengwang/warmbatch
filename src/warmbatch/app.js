@@ -8,6 +8,8 @@
     trial: '每种顺序清空前缀缓存后测 6 轮，取中位数。144 条 SQuAD 请求，256 MiB KV 缓存，Qwen2.5-1.5B，vLLM 0.28.0。',
     limits: '适用条件', savedLabel: '预计减少的预填充量', estimate: '串行 LRU 模拟', replay: '缓存回放',
     reset: '重置', incoming: '输入顺序', compute: '需计算', reuse: '可复用', play: '▶ 回放',
+    misses: '为什么没命中缓存？',
+    breaknote: '顺序不变时，扩大缓存只能找回因容量不足被淘汰的块。首次出现或前缀不匹配都计入未见过的块。末块需计算。以上归因来自串行模拟，不读取引擎内部状态。',
     budget: 'KV 缓存容量', default: '恢复初始容量', ordered: '保存重排后的 JSONL', map: '保存恢复索引',
     sizing: '缓存容量分析', curveTitle: '多大的缓存能消除顺序差异？', bench: '实测说明',
     evidenceTitle: '如何读这组 GPU 数据', benchP: '24 篇文档，每篇对应 6 个问题。将 144 条独立请求打乱后执行，简单的 token 字典序排序在这里也有效。计时包括规划、推理和结果归位，不计分词和加载模型。',
@@ -27,14 +29,17 @@
   const en = Object.fromEntries(elements.map(el => [el.dataset.t, el.textContent]));
   const isSite = !!DATA.benchmark;
   let chinese = location.hash === '#zh' || (!location.hash && navigator.language.startsWith('zh'));
-  let d = DATA, imported = null, sample = false, result, cap, inverse = [], bucket = 1;
+  let large = isSite && ['#7b','#zh-7b'].includes(location.hash);
+  if (location.hash === '#zh-7b') chinese = true;
+  const selected = () => large ? DATA.large : DATA;
+  let d = selected(), imported = null, sample = false, result, cap, inverse = [], bucket = 1;
   let timer = 0, errorCode = '', curveCache = null;
   const tr = (a,b) => chinese ? b : a;
   const fmt = n => n.toLocaleString('en-US');
   const percent = (a,b) => (100 * (a - b) / a).toFixed(1) + '%';
   const unit = () => d.unit === 'bytes' ? tr('bytes','字节') : 'tokens';
   const source = () => imported ? (sample ? tr('Example','示例') : tr('Local JSONL','本地 JSONL')) :
-    (isSite ? 'SQuAD 1.1' : tr('Local report','本地报告'));
+    (isSite ? (large ? '7B · SQuAD' : '1.5B · SQuAD') : tr('Local report','本地报告'));
   function label(id, text) { $(id).textContent = text; }
   function language() {
     document.documentElement.lang = chinese ? 'zh-CN' : 'en';
@@ -44,7 +49,20 @@
     $('curve').setAttribute('aria-label', tr('Uncached input by cache capacity','不同缓存容量下需要计算的输入量'));
     if (isSite) {
       $('evidence').hidden = $('protocol').hidden = false;
-      const data = DATA.benchmark;
+      const data = selected().benchmark;
+      $('smallModel').setAttribute('aria-pressed', String(!large));
+      $('largeModel').setAttribute('aria-pressed', String(large));
+      if (large) {
+        document.querySelector('[data-t="trial"]').textContent = tr(
+          'Median of 3 cold-cache runs per order · 176 SQuAD requests · auto-sized KV · Qwen2.5-7B · vLLM 0.28.0.',
+          '每种顺序清空前缀缓存后测 3 轮，取中位数。176 条 SQuAD 请求，自动分配 KV 缓存，Qwen2.5-7B，vLLM 0.28.0。');
+        document.querySelector('[data-t="benchP"]').textContent = tr(
+          'Four questions per article, 44 articles, 176 shuffled requests. vLLM sized the cache automatically at 90% GPU memory utilization. Time includes planning, inference and restoring order. Tokenization, loading and compilation are excluded.',
+          '44 篇文档，每篇对应 4 个问题，共 176 条打乱顺序的请求。vLLM 按 90% 显存利用率配置自动分配缓存。计时包含规划、推理和恢复顺序，不含分词、加载、编译。');
+        document.querySelector('[data-t="drift"]').textContent = tr(
+          'All inputs matched. Per planned run, 1–2 of 176 greedy outputs differed from the first shuffled run. Input-order repeats differed on 0–1. Full token sorting was slightly faster on this workload.',
+          '所有输入逐条一致。相对首轮原序结果，贪心解码下每轮重排有 1–2 条生成结果不同，原序复跑有 0–1 条不同。普通 token 字典序排序在这个负载下略快。');
+      }
       label('ratio', (data.input / data.warmbatch).toFixed(2) + '×');
       $('times').replaceChildren();
       for (const [name, key] of [[tr('Shuffled','打乱顺序'),'input'], ['WarmBatch','warmbatch'], [tr('Token sort','字典序排序'),'sort']]) {
@@ -172,6 +190,39 @@
     svg('text',{x:280,y:187,'text-anchor':'middle',fill:grey},tr('KV budget','缓存容量')+' / '+unit());
     svg('text',{x:500,y:187,'text-anchor':'end',fill:grey},fmt(hi));
   }
+  function breakdown() {
+    if (!$('breakdown').open) return;
+    const rows = W.explain(d, result);
+    label('countUnit',unit());
+    $('attribution').replaceChildren();
+    let lost = 0, unseen = 0;
+    for (const [key, name] of [
+      ['cached',tr('Cached','命中')],
+      ['evicted',tr('Lost to capacity','容量淘汰')],
+      ['unseen',tr('No earlier prefix','首次出现')],
+      ['tail',tr('Final block','末块')]
+    ]) {
+      const row = document.createElement('tr');
+      const heading = document.createElement('th');
+      heading.scope = 'row'; heading.textContent = name;
+      row.append(heading);
+      for (const side of ['before','after']) {
+        const value = rows[side].reduce((n,item) => n + item[key],0);
+        if (side === 'before' && key === 'evicted') lost = value;
+        if (side === 'before' && key === 'unseen') unseen = value;
+        const cell = document.createElement('td');
+        cell.textContent = fmt(value); row.append(cell);
+      }
+      $('attribution').append(row);
+    }
+    label('diagnosis', lost > 0 ?
+      tr('At most ','保持输入顺序，扩大缓存最多可再复用 ') + fmt(lost) + ' ' + unit() +
+        tr(' could be recovered by adding capacity in input order.','。') :
+      unseen > 0 ? tr('More capacity would not help the input order. Check shared prefixes, templates and cache domains.',
+        '扩大缓存不会改善原序命中量。可检查公共前缀、模板和缓存隔离键。') :
+      tr('All reusable blocks already fit.','所有能复用的块都已命中。'));
+  }
+  $('breakdown').ontoggle = breakdown;
   function refresh() {
     stop();
     cap = +$('capacity').value;
@@ -218,6 +269,7 @@
     label('curveText', line + (proxy ? tr(' These are UTF-8 bytes, not tokenizer or KV memory units.',' 这里计算 UTF-8 字节，不能直接换算成 token 或显存。') :
         tr(' Actual GPU memory also depends on concurrency and decoding.',' 实际显存需求还取决于并发量和解码长度。')));
     $('exports').hidden = !imported;
+    breakdown();
     label('note',tr('Save both files before you run. Return one result per scheduled row. Keep private inputs private.','执行前请同时保存两个文件。结果须与执行顺序逐行对应，请妥善保护原始输入。'));
     plot();
   }
@@ -237,7 +289,7 @@
     $('error').hidden = !code;
     const messages = {
       size: tr('Use a smaller file or the CLI. Limit: 10 MiB, 20,000 rows, 2M input units and 400k blocks.','请缩小文件或用 CLI。最多 10 MiB、2 万行、200 万输入单位和 40 万块。'),
-      invalid: tr('Expected one valid UTF-8 JSON object per line.','每行须为有效的 UTF-8 JSON 对象。'),
+      invalid: tr('Expected one valid UTF-8 JSON object per line, with unique field names.','每行须为有效的 UTF-8 JSON 对象，不能有重名字段。'),
       format: tr('Use only token arrays or only nonempty prompt strings. For messages use the CLI.','请统一使用 token 数组或非空 prompt 字符串。对话请用 CLI。'),
       domain: tr('Use simple text or integer domain fields, or try the CLI.','隔离字段仅支持字符串或整数，复杂结构请用 CLI。')
     };
@@ -260,7 +312,7 @@
     try {
       const data = await file.arrayBuffer();
       if (!$('importer').open) return;
-      load(new TextDecoder('utf-8',{fatal:true}).decode(data), false);
+      load(new TextDecoder('utf-8',{fatal:true,ignoreBOM:true}).decode(data), false);
     } catch { showError('invalid'); }
   }
   function save(name, data) {
@@ -282,7 +334,19 @@
   };
   $('default').onclick = () => { $('capacity').value = Math.floor(d.capacity/d.block_size)*d.block_size; refresh(); };
   $('play').onclick = play;
-  $('reset').onclick = () => { d = DATA; imported = null; sample = false; $('file').value=''; initialize(); };
+  function reset() {
+    d = selected(); imported = null; sample = false; $('file').value=''; initialize();
+  }
+  function selectModel(big) {
+    if (large === big && !imported) return;
+    large = big;
+    language();
+    if (!imported) reset();
+    else refresh();
+  }
+  $('smallModel').onclick = () => selectModel(false);
+  $('largeModel').onclick = () => selectModel(true);
+  $('reset').onclick = reset;
   $('load').onclick = () => { showError(''); $('file').value=''; $('importer').showModal(); };
   $('close').onclick = () => $('importer').close();
   $('file').onchange = e => read(e.target.files[0]);

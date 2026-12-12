@@ -16,6 +16,16 @@ def _positive(name: str, value: int) -> None:
         raise ValueError(f"{name} must be a positive integer")
 
 
+@dataclass(frozen=True, slots=True)
+class Reuse:
+    """One request's disjoint token counts in the serial model."""
+
+    cached: int  # previously seen and still resident
+    evicted: int  # would have hit with unlimited capacity in this order
+    unseen: int  # no earlier matching eligible prefix block in this domain
+    tail: int  # incomplete final block or full block containing the final token
+
+
 @dataclass(frozen=True)
 class Trace:
     """A serial, cold-start estimate. All per-row fields are in execution order."""
@@ -56,6 +66,16 @@ class Trace:
     def cached(self, capacity: int) -> int:
         """Total reusable input tokens, never a timing prediction."""
         return sum(self.hits(capacity))
+
+    def explain(self, capacity: int) -> tuple[Reuse, ...]:
+        """Attribute all input tokens in execution order, without engine telemetry."""
+        b = self.block_size
+        result = []
+        for length, row, hits in zip(self.lengths, self.runs, self.hits(capacity), strict=True):
+            eligible = (length - 1) // b * b
+            seen = b * sum(count for _, count in row)
+            result.append(Reuse(hits, seen - hits, eligible - seen, length - eligible))
+        return tuple(result)
 
     def capacity_for(self, target: int) -> int | None:
         """Smallest whole-block capacity reaching target total hits, or None."""

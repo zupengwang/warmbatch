@@ -39,6 +39,13 @@ class TestCli(unittest.TestCase):
         self.assertEqual(stats["saved"], 4)
         self.assertEqual(list(self.dir.iterdir()), [self.input])
 
+    def test_explain_aligned_by_input(self):
+        args = ("plan", self.input, "--block-size", 2, "--explain")
+        rows = json.loads(self.invoke(*args, "--json"))["by_input"]
+        self.assertEqual([r["evicted"] for r in rows["before"]], [0, 0, 2, 2])
+        self.assertEqual([r["cached"] for r in rows["after"]], [0, 0, 2, 2])
+        self.assertIn("Lost to capacity", self.invoke(*args))
+
     def test_raw_positional_and_verify(self):
         self.invoke("plan", self.input, "--block-size", 2, "-o", self.output)
         self.assertEqual(

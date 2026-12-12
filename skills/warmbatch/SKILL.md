@@ -17,6 +17,7 @@ Use the installed `warmbatch` command or `python -m warmbatch`. From a source ch
 
 - Prefer final `prompt_token_ids`. For text or simple chat, use `--tokenizer DIR` with a trusted local tokenizer that matches the server. For a rough plain-text check only, `--bytes --cache-bytes N` measures UTF-8 bytes.
 - Set `--key-field FIELD` if additional top-level fields separate sharing domains. Enforce isolation on the server. Use `--window N` to restrict reordering to disjoint chunks.
+- Use `--explain --json` for misses. Both arrays under `by_input` are in original input order. Only the modeled evictions are recoverable by increasing capacity in that order. Unseen prefixes include first uses and different sharing domains.
 - Report the predicted prefill change, budget, and units. With zero savings keep the original order. An optional `--html NEW_PATH` file omits prompts but can expose request lengths and reuse patterns.
 
 ## Execute within the requested scope

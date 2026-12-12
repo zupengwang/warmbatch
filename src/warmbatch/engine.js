@@ -42,6 +42,25 @@ const WarmBatch = (() => {
     return {a, b: keep ? a : b, input, planned: keep ? input : proposed, keep,
             order: keep ? d.lengths.map((_, i) => i) : d.order};
   }
+  // Counts use input indices for both orders. The final block is ineligible,
+  // even for an exactly aligned prompt. Only prior full-prefix hits can be lost.
+  function explain(d, result) {
+    const b = d.block_size;
+    function classify(trace, order, cached) {
+      const rows = [];
+      for (let i = 0; i < trace.length; i++) {
+        const index = order ? order[i] : i;
+        const length = d.lengths[index];
+        const eligible = Math.floor((length - 1) / b) * b;
+        const seen = b * trace[i].reduce((n, run) => n + run[1], 0);
+        rows[index] = {cached: cached[i], evicted: seen - cached[i],
+                       unseen: eligible - seen, tail: length - eligible};
+      }
+      return rows;
+    }
+    const before = classify(d.before, null, result.a);
+    return {before, after: result.keep ? before : classify(d.after, result.order, result.b)};
+  }
 
   function trace(paths, lengths, order, b, count) {
     const stack = new Int32Array(paths.length + 1);
@@ -128,6 +147,28 @@ const WarmBatch = (() => {
     return d;
   }
 
+  // JSON.parse validates syntax but silently discards earlier duplicate keys.
+  // Inspect only object boundaries and quoted names in the validated source.
+  function uniqueKeys(line) {
+    const objects = [];
+    for (let i = 0; i < line.length; i++) {
+      if (line[i] === '{') objects.push(new Set());
+      else if (line[i] === '}') objects.pop();
+      else if (line[i] === '"') {
+        const start = i;
+        while (++i < line.length && line[i] !== '"') {
+          if (line[i] === '\\') i++;
+        }
+        let j = i + 1;
+        while (j < line.length && /\s/.test(line[j])) j++;
+        if (line[j] !== ':') continue;
+        const key = JSON.parse(line.slice(start, i + 1));
+        const current = objects[objects.length - 1];
+        if (current.has(key)) throw Error('invalid');
+        current.add(key);
+      }
+    }
+  }
   function parseFile(text, block, windowSize) {
     const lines = text.replace(/\r?\n$/, '').split(/\r?\n/);
     if (!text || lines.length > 20000) throw Error('size');
@@ -136,7 +177,7 @@ const WarmBatch = (() => {
     let unit, size = 0;
     for (const line of lines) {
       let r;
-      try { r = JSON.parse(line); } catch { throw Error('invalid'); }
+      try { r = JSON.parse(line); uniqueKeys(line); } catch { throw Error('invalid'); }
       if (!r || typeof r !== 'object' || Array.isArray(r)) throw Error('invalid');
       const body = Object.hasOwn(r, 'body') ? r.body : r;
       if (!body || typeof body !== 'object' || Array.isArray(body) ||
@@ -161,6 +202,6 @@ const WarmBatch = (() => {
     }
     return {data: build(rows, keys, block, windowSize || rows.length, unit), lines};
   }
-  return {build, hits, replay, saturation, capacityFor, minimum, parseFile};
+  return {build, hits, replay, explain, saturation, capacityFor, minimum, parseFile};
 })();
 if (typeof module !== 'undefined') module.exports = WarmBatch;

@@ -35,7 +35,10 @@ Issues = "https://github.com/zupengwang/warmbatch/issues"
 packages = ["src/warmbatch"]
 
 [tool.hatch.build.targets.sdist]
-include = ["src", "tests", "LICENSE", "README.md", "README.zh-CN.md", "pyproject.toml"]
+include = [
+  "src", "tests", "examples", "scripts", "benchmarks", "docs", "skills",
+  "LICENSE", "*.md", "CITATION.cff", "pyproject.toml",
+]
 
 [tool.ruff]
 line-length = 100

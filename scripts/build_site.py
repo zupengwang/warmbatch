@@ -11,9 +11,9 @@ ROOT = Path(__file__).resolve().parents[1]
 RESULTS = ROOT / "benchmarks" / "results"
 
 
-def site():
-    replay = json.loads((RESULTS / "replay.json").read_text())
-    record = json.loads((RESULTS / "squad.json").read_text())
+def dataset(trace, case):
+    replay = json.loads((RESULTS / trace).read_text())
+    record = json.loads((RESULTS / case).read_text())
     assert replay["order"] == record["orders"]["warmbatch"]
     assert replay["lengths"] == record["lengths"]
     assert replay["total"] == record["input_tokens"]
@@ -22,6 +22,12 @@ def site():
         name: statistics.median(t["elapsed_s"] for t in record["trials"] if t["name"] == name)
         for name in ("input", "warmbatch", "sort")
     }
+    return replay
+
+
+def site():
+    replay = dataset("replay.json", "squad.json")
+    replay["large"] = dataset("replay7b.json", "auto7b.json")
     social = """<meta property="og:type" content="website">
 <meta property="og:title" content="WarmBatch · Same prompts. Less prefill.">
 <meta property="og:description" content="Replay shared LLM prefixes, find the cache budget that matters, and reorder a batch locally.">

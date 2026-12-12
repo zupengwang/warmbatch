@@ -2,7 +2,7 @@ import random
 import unittest
 from collections import OrderedDict
 
-from warmbatch import plan
+from warmbatch import Reuse, plan
 
 
 def simulate(rows, keys, order, block, slots):
@@ -52,6 +52,17 @@ class TestPlan(unittest.TestCase):
     def test_aligned_terminal_block(self):
         p = plan([[1, 2], [1, 2], [1, 2, 3], [1, 2, 3, 4], [1, 2, 3, 4]], block_size=2)
         self.assertEqual(p.before.hits(4), (0, 0, 2, 2, 2))
+
+    def test_miss_attribution(self):
+        p = plan(self.rows, cache_tokens=4, block_size=2)
+        self.assertEqual(p.before.explain(4)[0], Reuse(0, 0, 2, 1))
+        self.assertEqual(p.before.explain(4)[2], Reuse(0, 2, 0, 1))
+        self.assertEqual(p.before.explain(6)[2], Reuse(2, 0, 0, 1))
+        self.assertEqual(p.after.explain(4)[1], Reuse(2, 0, 0, 1))
+        aligned = plan([[1, 2, 3, 4]] * 2, block_size=2)
+        self.assertEqual(aligned.after.explain(4)[1], Reuse(2, 0, 0, 2))
+        domains = plan([[1, 2, 3]] * 2, keys=["a", "b"], block_size=2)
+        self.assertEqual(domains.before.explain(20)[1], Reuse(0, 0, 2, 1))
 
     def test_same_tail_never_matches_different_parent(self):
         p = plan([b"abcd!", b"zzcd!"], block_size=2)
@@ -120,6 +131,13 @@ class TestPlan(unittest.TestCase):
             for trace in (p.before, p.after):
                 expected_max = simulate(rows, keys, trace.order, b, 1_000_000)
                 self.assertEqual(trace.hits(trace.saturation), expected_max)
+                for row, limit, length in zip(
+                    trace.explain(budget), expected_max, trace.lengths, strict=True
+                ):
+                    self.assertEqual(row.cached + row.evicted, limit)
+                    self.assertEqual(limit + row.unseen + row.tail, length)
+                    self.assertTrue(0 < row.tail <= b)
+                    self.assertGreaterEqual(min(row.cached, row.evicted, row.unseen), 0)
                 if trace.saturation > trace.minimum:
                     self.assertLess(trace.cached(trace.saturation - b), sum(expected_max))
                 for slots in {size, size + 1, size + 5, 2 * size, budget // b, 1000}:

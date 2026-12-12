@@ -1,0 +1,30 @@
+name: Share a benchmark
+description: Contribute an anonymized timing or a workload where WarmBatch did not help.
+title: "[Benchmark] "
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Please omit raw prompts, token IDs, private paths, hostnames, keys and proprietary data.
+        A negative result is useful. Capture the original order and simple token sort as controls.
+  - type: textarea
+    id: setup
+    attributes:
+      label: Hardware, model and runtime
+      description: GPU model and count, engine version, block size, KV budget, prefix caching setting and concurrency.
+    validations:
+      required: true
+  - type: textarea
+    id: workload
+    attributes:
+      label: Workload shape
+      description: Request count, shared-prefix lengths, decode lengths, independence and order.
+    validations:
+      required: true
+  - type: textarea
+    id: result
+    attributes:
+      label: What changed?
+      description: Include the plan estimate, measured hit counts, cold-cache repetitions, timings including planning, and result drift.
+    validations:
+      required: true

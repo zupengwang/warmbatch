@@ -5,6 +5,7 @@ import random
 import shutil
 import subprocess
 import unittest
+from dataclasses import asdict
 from pathlib import Path
 
 from warmbatch import plan
@@ -17,7 +18,7 @@ const results = JSON.parse(require('fs').readFileSync(0,'utf8')).map(t => {
   const d = w.build(t.rows, t.keys, t.block, t.window, 'tokens');
   const r = w.replay(d,t.capacity);
   return [d.before, d.after, d.order, r.order, r.input, r.planned,
-          w.capacityFor(d, d.total - r.planned)];
+          w.capacityFor(d, d.total - r.planned), w.explain(d, r)];
 });
 process.stdout.write(JSON.stringify(results));
 """
@@ -51,6 +52,10 @@ class TestBrowser(unittest.TestCase):
                     report["prefill_before"],
                     report["prefill_after"],
                     report["original_capacity_for_same_hits"],
+                    {
+                        "before": [asdict(item) for item in p.before.explain(capacity)],
+                        "after": [asdict(item) for item in p.restore(p.after.explain(capacity))],
+                    },
                 ]
             )
         proc = subprocess.run(
@@ -76,6 +81,9 @@ assert.equal(a.data.unit,'bytes');
 assert.deepEqual(a.data.lengths,[6,5]);
 const b = w.parseFile(str(['x','y'].map(k=>({body:{prompt_token_ids:[1,2,3],tenant:k}}))),2,0);
 assert.deepEqual(b.data.before,[[],[]]);
+assert.throws(()=>w.parseFile('{"prompt":"x","prompt":"y"}',2,0));
+assert.throws(()=>w.parseFile('{"body":{"prompt":"x","prom\\u0070t":"y"}}',2,0));
+assert.equal(w.parseFile(str([{prompt:'"}{" : \\"test',extra:[{a:1},{a:1}]}]),2,0).data.requests,1);
 for(const bad of [[{}],[{prompt_token_ids:[true]}],[{messages:[]}],[{prompt:'a'},{prompt_token_ids:[1]}],
                    [{prompt_token_ids:[9007199254740992]}],[{prompt:'a',body:[]}],[{prompt:'x',images:[]}]])
   assert.throws(()=>w.parseFile(str(bad),2,0));

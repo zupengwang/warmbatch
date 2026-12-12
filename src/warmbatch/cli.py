@@ -6,6 +6,7 @@ import argparse
 import json
 import random
 import sys
+from dataclasses import asdict
 from pathlib import Path
 from typing import Any
 
@@ -58,6 +59,11 @@ def _parser() -> argparse.ArgumentParser:
         if cmd is not split:
             cmd.add_argument(
                 "--html", type=Path, help="write a new standalone, prompt-free HTML replay"
+            )
+            cmd.add_argument(
+                "--explain",
+                action="store_true",
+                help="break down modeled misses, with per-input-row counts in --json",
             )
         cmd.add_argument("--json", action="store_true", help="print machine-readable estimates")
         budget = cmd.add_mutually_exclusive_group()
@@ -209,10 +215,27 @@ def _run(args: argparse.Namespace) -> int:
         artifacts.append((args.html, render(result, byte_mode=byte_mode).encode("utf-8")))
     write_new(artifacts)
     stats = summary(result, byte_mode=byte_mode)
+    if args.explain:
+        stats["by_input"] = {
+            "before": [asdict(item) for item in result.before.explain(result.cache_tokens)],
+            "after": [
+                asdict(item) for item in result.restore(result.after.explain(result.cache_tokens))
+            ],
+        }
     if args.json:
         print(json.dumps(stats))
     else:
         _print_summary(stats)
+        if args.explain:
+            print(f"Serial model ({stats['unit']})    input → planned")
+            for key, label in (
+                ("cached", "Cached"),
+                ("evicted", "Lost to capacity"),
+                ("unseen", "No earlier prefix"),
+                ("tail", "Final block"),
+            ):
+                a, b = (sum(row[key] for row in rows) for rows in stats["by_input"].values())
+                print(f"{label:20} {a:>10,} → {b:,}")
         for path, _ in artifacts:
             print(f"Wrote {path}")
     return 0

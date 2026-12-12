@@ -1,0 +1,23 @@
+name: Report a bug
+description: Report a wrong estimate, an ordering problem or a browser issue.
+title: "[Bug] "
+body:
+  - type: input
+    id: version
+    attributes:
+      label: WarmBatch version and Python or browser version
+    validations:
+      required: true
+  - type: textarea
+    id: reproduce
+    attributes:
+      label: Minimal reproduction
+      description: Please use invented data. Omit secrets, private prompts, access links and internal paths.
+    validations:
+      required: true
+  - type: textarea
+    id: outcome
+    attributes:
+      label: Expected and observed behavior
+    validations:
+      required: true
