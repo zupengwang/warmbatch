@@ -1,0 +1,802 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="color-scheme" content="light">
+<meta name="theme-color" content="#f8f7f2">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src data:; style-src 'unsafe-inline'; script-src 'unsafe-inline'; connect-src 'none'; base-uri 'none'; form-action 'none'; object-src 'none'">
+<title>WarmBatch · Offline LLM prefix cache planner</title>
+<meta name="description" content="See how much prefill your LLM batch can skip. Replay KV cache budgets, reorder local JSONL, and put outputs back in order. No GPU or API key required.">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 38 38'%3E%3Crect width='38' height='38' rx='9' fill='%23192926'/%3E%3Cpath d='M5 11l6 16h4l4-11 4 11h4l6-16h-5l-3 10-4-10h-4l-4 10-3-10z' fill='%23ff7543'/%3E%3C/svg%3E">
+<style>:root {
+  --paper: #f8f7f2; --ink: #192926; --secondary: #53605b; --orange: #d44a20;
+  --panel: #152b27; --flame: #ff8152; --mint: #a4e5bf; --border: #d3d8ce;
+  --mono: "SFMono-Regular", Consolas, "Liberation Mono", monospace;
+  font-family: "Helvetica Neue", Helvetica, Arial, "PingFang SC", "Noto Sans SC", sans-serif;
+  color: var(--ink); background: var(--paper); -webkit-font-smoothing: antialiased;
+}
+* { box-sizing: border-box }
+[hidden] { display: none !important }
+body { margin: 0; line-height: 1.45; font-size: 16px; font-variant-numeric: tabular-nums }
+a { color: inherit; text-underline-offset: 4px }
+a:hover, .plain:hover { color: var(--orange) }
+button, input, select { font: inherit; color: inherit }
+button, .drop, select, input[type="range"] { cursor: pointer }
+button { border: none; background: none; padding: 0 }
+button:hover { opacity: .84 }
+:focus-visible { outline: 3px solid #448ae3; outline-offset: 5px }
+h1, h2, h3, p, pre { margin: 0 }
+.wrap { margin: 0 auto; width: min(1110px, 90%) }
+.top, nav, .logo, .line, .sample, .actions, .legend, .lab-heading, .summary, .curvelegend, footer, .buttons {
+  display: flex; align-items: center; gap: 16px;
+}
+.line, .top, .lab-heading, .summary { justify-content: space-between }
+.top { min-height: 78px; border-bottom: 1px solid var(--border) }
+.top a, .plain { text-decoration: none }
+.logo { font-size: 23px; line-height: 1; font-weight: 750; letter-spacing: -1.1px; gap: 8px }
+nav { gap: 28px; font-weight: 550; font-size: 14px }
+.repo { font-weight: 650; padding: 7px 14px; border-radius: 8px; border: 1px solid #b6bfb6 }
+.repo span { margin-left: 6px }
+.lang { font-size: 14px }
+.intro { display: grid; grid-template-columns: 1.4fr 1fr; gap: 7%; padding: 50px 0 44px; align-items: center }
+.kicker, .eyebrow { font: 600 12px/1.3 var(--mono); text-transform: uppercase; letter-spacing: 1.2px; color: var(--secondary) }
+.kicker { display: flex; gap: 8px; align-items: center }
+.dot { width: 8px; height: 8px; background: var(--orange); border-radius: 50% }
+h1 { font-weight: 650; letter-spacing: -.064em; font-size: clamp(52px, 6.3vw, 81px); line-height: .98; margin: 18px 0 19px }
+h1 em { font: italic 1.07em/.95 Georgia, "Times New Roman", serif; color: var(--orange); letter-spacing: -.057em }
+.pitch p { color: var(--secondary); font-size: 18px; max-width: 500px; line-height: 1.5; letter-spacing: -.2px }
+.actions { margin-top: 23px; gap: 25px }
+.solid, .plain { display: inline-flex; align-items: center; gap: 9px; font-size: 15px; font-weight: 600; white-space: nowrap }
+.solid { padding: 13px 19px; border-radius: 9px; background: var(--ink); color: white }
+.evidence { padding: 8px 0 8px 12%; border-left: 1px solid var(--border) }
+.speed { display: flex; align-items: center; margin: 10px 0 16px; gap: 18px }
+.speed strong { font-size: clamp(55px, 5.2vw, 72px); letter-spacing: -.06em; line-height: 1.08; font-weight: 600 }
+.speed span { font-size: 14px; line-height: 1.25; color: var(--secondary); font-weight: 550 }
+#times { display: grid; gap: 9px }
+.timing { display: grid; grid-template-columns: 88px 1fr 60px; font-size: 14px; gap: 12px; align-items: center }
+.timing strong { font: 500 14px var(--mono); text-align: right }
+.timing .track { width: 100%; background: #e9ebe2; border-radius: 2px }
+.timing .track i { display: block; height: 11px; background: var(--ink); border-radius: 2px }
+.timing:nth-child(2) { color: #bd4019; font-weight: 650 }
+.timing:nth-child(2) .track i { background: #ef5b2d }
+.timing:nth-child(3) .track i { background: #91a69b }
+.fine { font-size: 13px; line-height: 1.55; margin-top: 18px; color: var(--secondary); max-width: 405px }
+.lab { --stroke: #3c514b; padding: 31px 37px 32px; border-radius: 20px; color: #fafff7; background: var(--panel); scroll-margin-top: 15px }
+.lab .eyebrow { color: #acbfb8; font-size: 11px }
+h2 { font-size: clamp(27px, 3vw, 36px); font-weight: 570; line-height: 1.12; letter-spacing: -.045em }
+.lab h2 { font-size: 31px; margin-top: 6px }
+.sample { font-size: 14px; color: #cdd9d3 }
+.ghost { border: 1px solid #64736f; border-radius: 7px; padding: 6px 13px; color: #f1f8f4; font-size: 13px; font-weight: 550 }
+.ghost:hover { background: #3b514b; opacity: 1 }
+.boards { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 4%; margin: 26px 0 15px }
+h3 { font-size: 17px; font-weight: 550; letter-spacing: -.3px }
+.number { color: var(--flame); font: 500 14px/1.4 var(--mono) }
+.matrix { display: grid; gap: 4px; margin-top: 12px; user-select: none }
+.tile { display: block; border-radius: 3px; aspect-ratio: 1.2; min-height: 8px; max-height: 24px; background: var(--flame) }
+.tile.link { outline: 2px solid white; outline-offset: 1px }
+.tile.dim { opacity: .13 }
+.legend, .curvelegend { color: #bbcec6; font-size: 13px; gap: 22px }
+.legend>span, .curvelegend>span { display: flex; align-items: center; gap: 7px }
+.chip { display: inline-block; width: 10px; height: 10px; border-radius: 2px }
+.hot { background: var(--flame) }
+.hit { background: var(--mint) }
+#play { margin-left: auto; min-width: 87px }
+.inspector { margin: 18px 0; padding: 21px 0 16px; border-top: 1px solid var(--stroke); border-bottom: 1px solid var(--stroke) }
+.inspector label { font-size: 16px; font-weight: 550 }
+output { color: var(--mint); font: 550 16px var(--mono) }
+input[type="range"] {
+  display: block; appearance: none; -webkit-appearance: none; background: transparent;
+  width: 100%; margin: 10px 0 6px; height: 24px; border: none;
+}
+input[type="range"]::-webkit-slider-runnable-track { height: 5px; border-radius: 4px; background: linear-gradient(to right,var(--mint) var(--cursor),#48625b var(--cursor)) }
+input[type="range"]::-moz-range-track { height: 5px; border-radius: 4px; background: linear-gradient(to right,var(--mint) var(--cursor),#48625b var(--cursor)) }
+input[type="range"]::-webkit-slider-thumb { appearance: none; width: 18px; height: 18px; margin-top: -6.5px; border-radius: 50%; background: #effef3; border: 2px solid var(--mint); box-shadow: 0 0 0 5px #b7f6ce24 }
+input[type="range"]::-moz-range-thumb { width: 16px; height: 16px; border-radius: 50%; background: #effef3; border: 2px solid var(--mint); box-shadow: 0 0 0 5px #b7f6ce24 }
+.ticks { font: 12px/1.5 var(--mono); color: #b5c4bf }
+#default { text-decoration: underline; text-underline-offset: 3px; font-family: Arial, sans-serif; font-size: 13px }
+.improve { display: flex; align-items: center; gap: 14px }
+.improve strong { color: var(--mint); font-size: 43px; line-height: 1; font-weight: 550; letter-spacing: -2px }
+#phrase { font-size: 15px; max-width: 155px; line-height: 1.3 }
+.explain { max-width: 52%; color: #d2e1db; font-size: 14px; text-align: right }
+.exports { padding-top: 18px; margin-top: 22px; border-top: 1px solid var(--stroke); font-size: 14px; color: #d2e1db }
+.exports .buttons { margin-top: 14px; gap: 9px; flex-wrap: wrap }
+.curvebox { display: grid; grid-template-columns: minmax(0, .88fr) minmax(0, 1.12fr); gap: 7%; padding: 59px 0 54px; align-items: center }
+.curvebox h2, .text-section h2 { margin-top: 12px; max-width: 400px }
+.curvebox p, .copy p, dialog p { margin: 14px 0 0; color: var(--secondary); line-height: 1.6 }
+.curvelegend { color: var(--secondary); margin-top: 22px }
+.curvelegend i { background: var(--orange); width: 17px; height: 3px }
+.curvelegend>span+span i { background: #26765c }
+.chart { min-width: 0 }
+#curve { width: 100%; display: block; overflow: visible; font-family: var(--mono); font-size: 12px }
+.text-section { display: grid; grid-template-columns: minmax(0, .8fr) minmax(0, 1.2fr); gap: 6%; padding: 50px 0; border-top: 1px solid var(--border); scroll-margin: 25px }
+.copy>p:first-child { margin-top: 0 }
+.copy a { font-weight: 550; display: inline-block; margin-top: 16px }
+pre { overflow-wrap: anywhere; white-space: pre-wrap; font: 13px/1.7 var(--mono); border-radius: 10px; background: #e9ece4; padding: 16px; margin: 15px 0 }
+.code { position: relative }
+.code pre { background: var(--panel); color: #ecfbf1; padding: 22px 82px 22px 20px }
+.code button { position: absolute; top: 14px; right: 14px }
+details { border-bottom: 1px solid var(--border) }
+summary { cursor: pointer; font-size: 17px; font-weight: 600; padding: 15px 0 }
+details p:last-child { margin: 0 0 17px }
+details p:first-of-type { margin-top: 0 }
+footer { padding: 23px 0 33px; color: var(--secondary); font-size: 14px; border-top: 1px solid var(--border) }
+footer a { margin-left: auto }
+dialog { width: min(545px,94%); background: var(--paper); border: 1px solid var(--border); color: var(--ink); border-radius: 18px; padding: 28px; max-height: 90vh }
+dialog::backdrop { background: #10232085 }
+dialog p { font-size: 15px }
+.x { width: 32px; font-size: 28px; line-height: 1 }
+.fields { display: flex; gap: 15px; margin: 20px 0 }
+.fields label { width: 50%; font-size: 14px }
+select { display: block; width: 100%; margin-top: 5px; border: 1px solid #b8c3b9; border-radius: 7px; padding: 9px 11px; background: white }
+.drop { position: relative; display: flex; align-items: center; text-align: center; flex-direction: column; padding: 32px 8px; border-radius: 10px; border: 2px dashed #8a9d90; margin-bottom: 19px; gap: 6px }
+.drop span { font-size: 13px; color: var(--secondary) }
+.drop:hover, .drop.over, .drop:focus-within { background: #e0f4e5; border-color: #217457 }
+.drop input { position: absolute; inset: 0; width: 100%; height: 100%; opacity: 0; cursor: pointer }
+.error { color: #9f2f17; margin: 8px 0 14px; font-weight: 550 }
+:lang(zh) h1 { line-height: 1.12; font-size: clamp(46px, 5.3vw, 71px); letter-spacing: -.045em }
+:lang(zh) h1 em { font-family: inherit; font-style: normal; font-weight: 650 }
+:lang(zh) h2 { letter-spacing: -.035em; line-height: 1.25 }
+:lang(zh) .timing { grid-template-columns: 90px 1fr 59px }
+@media(max-width: 925px) {
+  .intro { gap: 4%; grid-template-columns: 1.24fr 1fr }
+  .evidence { padding-left: 8% }
+  .pitch p { font-size: 16px }
+  .timing { gap: 6px; font-size: 13px }
+  .lab { padding: 26px }
+  .matrix { gap: 3px }
+  .tile { border-radius: 2px }
+  .explain { font-size: 13px }
+}
+@media(max-width: 760px) {
+  .top { min-height: 64px }
+  .logo { font-size: 20px; gap: 5px }
+  .logo svg { width: 30px }
+  .wide { display: none }
+  nav { gap: 16px; font-size: 13px }
+  .repo { padding: 6px 10px }
+  .intro, .text-section, .curvebox { grid-template-columns: minmax(0,1fr); gap: 26px; padding: 35px 0 }
+  h1 { font-size: clamp(48px, 11.5vw, 72px); margin: 15px 0 }
+  .actions { margin-top: 20px; gap: 20px }
+  .evidence { border: none; border-top: 1px solid var(--border); padding: 22px 0 0 }
+  .speed { margin: 5px 0 12px }
+  .speed strong { font-size: 50px }
+  .timing { grid-template-columns: 81px 1fr 61px }
+  .fine { margin-top: 12px }
+  .lab { border-radius: 14px; padding: 22px }
+  .lab-heading { align-items: start; gap: 8px; position: relative; display: block }
+  .lab h2 { font-size: 26px }
+  .sample { font-size: 13px; margin-top: 6px }
+  .sample button { position: absolute; top: 3px; right: 0 }
+  .boards { grid-template-columns: minmax(0,1fr); gap: 22px; margin-top: 20px }
+  .tile { aspect-ratio: 1.45 }
+  .legend { gap: 13px; font-size: 12px }
+  #granularity { display: none }
+  .summary { display: block }
+  .explain { max-width: 100%; margin-top: 12px; text-align: left }
+  #phrase { max-width: none }
+  .inspector label, output, h3 { font-size: 15px }
+  .number { font-size: 13px }
+  #curve { font-size: 15px }
+  footer { font-size: 12px; gap: 10px; flex-wrap: wrap }
+  dialog { padding: 22px }
+}
+@media(max-width: 420px) {
+  .lab { margin: 0 -7px; padding: 18px }
+  .line { gap: 6px }
+  .actions, .sample { gap: 12px }
+  .solid, .plain { font-size: 14px }
+  .solid { padding: 12px 15px }
+  .inspector label, output { font-size: 14px }
+  .matrix { gap: 2px }
+  .tile { min-height: 6px }
+  .number { font-size: 12px }
+}
+@media(max-width: 355px) {
+  h1 { font-size: 41px }
+  .logo { font-size: 18px }
+  .lang { font-size: 12px }
+  .top, nav { gap: 9px }
+  .repo span { display: none }
+  .actions, .line, .legend { flex-wrap: wrap }
+}
+</style>
+</head>
+<body>
+<header class="wrap top">
+  <a href="#home" class="logo" aria-label="WarmBatch home">
+    <svg width="36" height="32" viewBox="0 0 36 32" aria-hidden="true"><path fill="#ed592b" d="M0 5h6l5.5 16L15 11l-2-6h6l5.5 16L30 5h6l-8.2 23h-6.5L18 19l-3.2 9H8.2z"/></svg>
+    WarmBatch
+  </a>
+  <nav>
+    <a href="#method" class="wide" data-t="how">How it works</a>
+    <button class="lang" id="lang" type="button">中文</button>
+    <a class="repo" target="_blank" rel="noopener noreferrer" href="https://github.com/zupengwang/warmbatch">GitHub <span aria-hidden="true">↗</span></a>
+  </nav>
+</header>
+<main id="home" class="wrap">
+  <section class="intro">
+    <div class="pitch">
+      <div class="kicker"><span class="dot"></span><span data-t="tool">Offline LLM batch planner</span></div>
+      <h1><span data-t="head">Same prompts.</span><br><em data-t="accent">Less prefill.</em></h1>
+      <p data-t="lede">Keep shared prefixes in the KV cache by changing the order of independent requests. Leave every prompt intact.</p>
+      <div class="actions">
+        <button id="load" class="solid" type="button"><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M12 16V3m-5 5 5-5 5 5M4 14v6h16v-6"/></svg><span data-t="open">Open JSONL</span></button>
+        <a class="plain" href="#try"><span data-t="start">Use with Python</span><span aria-hidden="true">↓</span></a>
+      </div>
+    </div>
+    <aside id="evidence" class="evidence" hidden>
+      <div class="eyebrow" data-t="real">Measured on RTX 3090</div>
+      <div class="speed"><strong id="ratio"></strong><span data-t="vs">speedup vs.<br>shuffled input</span></div>
+      <div id="times"></div>
+      <p class="fine"><span data-t="trial">Median of 6 cold runs per order · 144 SQuAD requests · 256 MiB KV · Qwen2.5-1.5B · vLLM 0.28.0.</span> <a href="#protocol" data-t="limits">See limits</a></p>
+    </aside>
+    <aside class="evidence" id="local-summary" hidden>
+      <div class="eyebrow" data-t="savedLabel">Modeled prefill reduction</div>
+      <div class="speed"><strong id="local-result"></strong></div>
+      <p class="fine" id="local-caption"></p>
+    </aside>
+  </section>
+  <noscript>Enable JavaScript to replay this self-contained report.</noscript>
+  <section class="lab" id="lab" aria-labelledby="lab-title">
+    <div class="lab-heading">
+      <div><div class="eyebrow" data-t="estimate">Serial LRU estimate</div>
+        <h2 id="lab-title" data-t="replay">Cache replay</h2></div>
+      <div class="sample"><span id="source"></span><button class="ghost" id="reset" data-t="reset" type="button">Reset</button></div>
+    </div>
+    <div class="boards">
+      <article>
+        <div class="line"><h3 data-t="incoming">Input order</h3><b class="number" id="left-count"></b></div>
+        <div class="matrix" id="left" role="img" aria-label="Original request order"></div>
+      </article>
+      <article>
+        <div class="line"><h3>WarmBatch</h3><b class="number" id="right-count"></b></div>
+        <div class="matrix" id="right" role="img" aria-label="Planned request order"></div>
+      </article>
+    </div>
+    <div class="legend">
+      <span><i class="chip hot"></i><span data-t="compute">Compute</span></span>
+      <span><i class="chip hit"></i><span data-t="reuse">Reuse</span></span>
+      <span id="granularity"></span>
+      <button class="ghost" id="play" type="button" data-t="play">▶ Replay</button>
+    </div>
+    <div class="inspector">
+      <label for="capacity" class="line"><span data-t="budget">KV cache budget</span><output id="budget" for="capacity"></output></label>
+      <input type="range" min="1" max="99" value="30" id="capacity">
+      <div class="line ticks"><span id="small"></span><button type="button" id="default" data-t="default">Use initial budget</button><span id="large"></span></div>
+    </div>
+    <div class="summary"><div class="improve"><strong id="saving"></strong><span id="phrase"></span></div><div class="explain" id="explain" aria-live="polite"></div></div>
+    <div class="exports" id="exports" hidden>
+      <p id="note"></p>
+      <div class="buttons"><button class="ghost" id="saveOrder" data-t="ordered" type="button">Save reordered JSONL</button>
+      <button class="ghost" id="saveMap" data-t="map" type="button">Save restore map</button></div>
+    </div>
+  </section>
+  <section class="curvebox">
+    <div><div class="eyebrow" data-t="sizing">Cache sizing</div>
+      <h2 data-t="curveTitle">When does order stop mattering?</h2>
+      <p id="curveText"></p>
+      <div class="curvelegend"><span><i></i><span data-t="incoming">Input order</span></span><span><i></i>WarmBatch</span></div>
+    </div>
+    <div class="chart"><svg viewBox="0 0 520 212" id="curve" role="img" aria-label="Prefill at different KV cache budgets"></svg></div>
+  </section>
+  <section class="text-section" id="protocol" hidden>
+    <div><div class="eyebrow" data-t="bench">Benchmark notes</div><h2 data-t="evidenceTitle">What the GPU measured</h2></div>
+    <div class="copy"><p data-t="benchP">The same 24 articles appear in six questions each, shuffled into 144 independent requests. A full token sort also works here. Time includes planning, inference and order restoration. Tokenization and model load are excluded.</p>
+      <p data-t="drift">All input token sequences matched. Greedy decoding still changed 3–4 of 144 answers per planned run versus the first input run. Original-order repeats changed 0–2. Compare outputs before adopting a new schedule.</p>
+      <a href="https://github.com/zupengwang/warmbatch/tree/main/benchmarks" target="_blank" rel="noopener noreferrer" data-t="raw">Methods, controls and raw trials ↗</a>
+    </div>
+  </section>
+  <section class="text-section" id="try">
+    <div><div class="eyebrow">Python 3.10+</div><h2 data-t="use">Run it locally</h2></div>
+    <div class="copy"><p data-t="install">The core runs on the standard library. Try the bundled example, then pass pretokenized JSONL or a local tokenizer directory.</p>
+      <div class="code"><button class="ghost" id="copy" data-t="copy" type="button">Copy</button><pre id="commands">python -m pip install "warmbatch @ https://github.com/zupengwang/warmbatch/releases/download/v0.1.0/warmbatch-0.1.0-py3-none-any.whl"
+warmbatch demo --html replay.html</pre></div>
+      <details><summary data-t="python">Python integration</summary>
+        <pre>from warmbatch import plan
+
+p = plan([r["prompt_token_ids"] for r in requests],
+         cache_tokens=8192)
+outputs = llm.generate(p.apply(requests), params)
+results = p.restore(outputs)</pre>
+      </details>
+    </div>
+  </section>
+  <section class="text-section" id="method">
+    <div><div class="eyebrow" data-t="guide">Working assumptions</div><h2 data-t="how">How it works</h2></div>
+    <div class="copy">
+      <details open><summary data-t="q1">Which requests benefit?</summary><p data-t="a1">Independent requests with long shared prefixes that get evicted between uses. Keep dependent turns, streaming traffic and stateful tools in order. Use separate cache domains for different models, adapters or tenants.</p></details>
+      <details><summary data-t="q2">How is reuse estimated?</summary><p data-t="a2">WarmBatch groups repeated full-block prefixes and counts the cache slots needed to reuse each block. The model starts cold, processes one request at a time and leaves one token for logits. It excludes decode, concurrent pinning and engine-specific policies. A tie keeps the input order.</p></details>
+      <details><summary data-t="q3">What leaves my browser?</summary><p data-t="a3">The page makes no analysis requests. It processes input in this tab, without analytics, a server or local storage. Files you explicitly save can contain private text. The map records row indices. A report can still reveal lengths, order and shared-prefix patterns.</p></details>
+      <details><summary data-t="q4">How do I restore outputs?</summary><p data-t="a4">Save both files. Run the ordered requests and return one JSON object per execution slot, in that order. Then run the command below. For out-of-order APIs use the Python CLI with --id-field when planning.</p>
+        <pre>warmbatch restore answers.jsonl --map warmbatch.map.json -o restored.jsonl
+warmbatch verify baseline.jsonl restored.jsonl --field answer</pre>
+      </details>
+    </div>
+  </section>
+</main>
+<footer class="wrap"><span>WarmBatch · v0.1.0</span><span>Apache-2.0</span><a href="https://github.com/zupengwang/warmbatch/issues" target="_blank" rel="noopener noreferrer" data-t="feedback">Report an issue ↗</a></footer>
+<dialog id="importer" aria-labelledby="importtitle">
+  <div class="line"><h2 id="importtitle" data-t="open">Open JSONL</h2><button id="close" type="button" aria-label="Close" class="x">×</button></div>
+  <p data-t="formats">Use one object per line with prompt_token_ids, or plain prompt for a rough UTF-8 byte estimate. Nested body is supported. Use the CLI for chat templates or custom cache domains.</p>
+  <pre>{"prompt_token_ids":[8,3,2,6,7]}
+{"prompt_token_ids":[8,3,2,6,9]}</pre>
+  <div class="fields"><label><span data-t="block">Block size</span><select id="block"><option>2</option><option>4</option><option>8</option><option selected>16</option><option>32</option><option>64</option><option>128</option></select></label>
+    <label><span data-t="window">Reorder window</span><select id="window"><option value="0" data-t="all">Full batch</option><option>8</option><option>32</option><option>128</option><option>512</option></select></label></div>
+  <label class="drop" id="drop"><input type="file" id="file" accept=".jsonl,.ndjson,.txt,application/x-ndjson"><b data-t="file">Choose or drop a file</b><span data-t="size">Local only · up to 10 MiB / 20,000 requests</span></label>
+  <p class="error" id="error" role="alert" hidden></p>
+  <button id="example" class="plain" type="button" data-t="example">Try a sample JSONL instead →</button>
+</dialog>
+<script>/* Same block model as core.py. No imports, storage, network, or dynamic code. */
+const WarmBatch = (() => {
+  'use strict';
+  function hits(trace, capacity, block) {
+    const limit = Math.floor(capacity / block);
+    return trace.map(row => {
+      let n = 0;
+      for (const [rank, size] of row) n += Math.min(size, Math.max(0, limit - rank + 1));
+      return n * block;
+    });
+  }
+  const sum = values => values.reduce((a, b) => a + b, 0);
+  function saturation(trace, block, floor) {
+    let n = floor;
+    for (const row of trace) {
+      for (const [rank, size] of row) n = Math.max(n, (rank + size - 1) * block);
+    }
+    return n;
+  }
+  function minimum(d) {
+    return Math.ceil(d.lengths.reduce((a, b) => Math.max(a, b), 0) / d.block_size) * d.block_size;
+  }
+  function capacityFor(d, target) {
+    const block = d.block_size;
+    let lo = minimum(d) / block;
+    let hi = saturation(d.before, block, lo * block) / block;
+    const enough = k => sum(hits(d.before, k * block, block)) >= target;
+    if (!enough(hi)) return null;
+    while (lo < hi) {
+      const mid = Math.floor((lo + hi) / 2);
+      if (enough(mid)) hi = mid;
+      else lo = mid + 1;
+    }
+    return lo * block;
+  }
+  function replay(d, capacity) {
+    const a = hits(d.before, capacity, d.block_size);
+    const b = hits(d.after, capacity, d.block_size);
+    const input = d.total - sum(a);
+    const proposed = d.total - sum(b);
+    const keep = proposed >= input;
+    return {a, b: keep ? a : b, input, planned: keep ? input : proposed, keep,
+            order: keep ? d.lengths.map((_, i) => i) : d.order};
+  }
+
+  function trace(paths, lengths, order, b, count) {
+    const stack = new Int32Array(paths.length + 1);
+    const last = new Int32Array(count);
+    let total = 0;
+    function add(t, delta) {
+      total += delta;
+      while (t < stack.length) {
+        stack[t] += delta;
+        t += t & -t;
+      }
+    }
+    function newer(t) {
+      let n = total;
+      while (t > 0) {
+        n -= stack[t];
+        t -= t & -t;
+      }
+      return n;
+    }
+    return order.map((index, slot) => {
+      const path = paths[index], t = slot + 1;
+      const eligible = Math.floor((lengths[index] - 1) / b);
+      const runs = [], moves = [];
+      for (let i = 0; i < path.length && last[path[i]];) {
+        const time = last[path[i]];
+        let j = i + 1;
+        while (j < path.length && last[path[j]] === time) j++;
+        if (i < eligible) runs.push([newer(time) + 1, Math.min(j, eligible) - i]);
+        moves.push([time, i - j]);
+        i = j;
+      }
+      for (const [time, delta] of moves) add(time, delta);
+      add(t, Math.ceil(lengths[index] / b));
+      for (const node of path) last[node] = t;
+      return runs;
+    });
+  }
+
+  // Intern exact edges. A prefix is never shared between different domains.
+  function build(rows, keys, b, windowSize, unit) {
+    if (!rows.length || !Number.isInteger(b) || b < 1 ||
+        !Number.isInteger(windowSize) || windowSize < 1) throw Error('invalid');
+    const roots = new Map(), edges = new Map(), counts = [0];
+    const paths = rows.map((row, i) => {
+      if (!roots.has(keys[i])) roots.set(keys[i], -(roots.size + 1));
+      let parent = roots.get(keys[i]);
+      const path = [];
+      for (let j = 0; j + b <= row.length; j += b) {
+        const key = parent + '/' + row.slice(j, j + b).join(',');
+        if (!edges.has(key)) {
+          edges.set(key, counts.length);
+          counts.push(0);
+        }
+        parent = edges.get(key);
+        counts[parent]++;
+        path.push(parent);
+      }
+      return path;
+    });
+    const lengths = rows.map(row => row.length);
+    const original = rows.map((_, i) => i);
+    const order = [];
+    const shared = paths.map(path => {
+      const end = path.findIndex(node => counts[node] === 1);
+      return end === -1 ? path : path.slice(0, end);
+    });
+    function compare(a, b) {
+      const x = shared[a], y = shared[b];
+      for (let i = 0; i < Math.min(x.length, y.length); i++) {
+        if (x[i] !== y[i]) return x[i] - y[i];
+      }
+      return x.length - y.length;
+    }
+    for (let i = 0; i < rows.length; i += windowSize) {
+      const chunk = original.slice(i, i + windowSize).sort(compare);
+      for (const id of chunk) order.push(id);
+    }
+    const before = trace(paths, lengths, original, b, counts.length);
+    const after = trace(paths, lengths, order, b, counts.length);
+    const d = {before, after, order, lengths, unit, block_size: b, requests: rows.length,
+               total: sum(lengths), window: windowSize};
+    d.capacity = minimum(d);
+    return d;
+  }
+
+  function parseFile(text, block, windowSize) {
+    const lines = text.replace(/\r?\n$/, '').split(/\r?\n/);
+    if (!text || lines.length > 20000) throw Error('size');
+    const names = ['model', 'cache_salt', 'adapter', 'lora', 'lora_request', 'tenant', 'tenant_id'];
+    const rows = [], keys = [], encoder = new TextEncoder();
+    let unit, size = 0;
+    for (const line of lines) {
+      let r;
+      try { r = JSON.parse(line); } catch { throw Error('invalid'); }
+      if (!r || typeof r !== 'object' || Array.isArray(r)) throw Error('invalid');
+      const body = Object.hasOwn(r, 'body') ? r.body : r;
+      if (!body || typeof body !== 'object' || Array.isArray(body) ||
+          ['messages','multi_modal_data','prompt_embeds','images'].some(k => Object.hasOwn(body,k)))
+        throw Error('format');
+      const ids = body.prompt_token_ids;
+      const textMode = typeof body.prompt === 'string';
+      if (Object.hasOwn(body, 'prompt') === Object.hasOwn(body, 'prompt_token_ids')) throw Error('format');
+      if (textMode ? !body.prompt.length : !Array.isArray(ids) || !ids.length ||
+          !ids.every(n => Number.isSafeInteger(n) && n >= 0)) throw Error('format');
+      const current = textMode ? 'bytes' : 'tokens';
+      if (unit && current !== unit) throw Error('format');
+      unit = current;
+      const row = textMode ? encoder.encode(body.prompt) : ids;
+      size += row.length;
+      if (size > 2000000 || size / block > 400000) throw Error('size');
+      rows.push(row);
+      const domain = [r, body].flatMap(s => names.map(k => s[k] ?? null));
+      if (domain.some(k => k !== null && typeof k !== 'string' && !Number.isSafeInteger(k)))
+        throw Error('domain');
+      keys.push(JSON.stringify(domain));
+    }
+    return {data: build(rows, keys, block, windowSize || rows.length, unit), lines};
+  }
+  return {build, hits, replay, saturation, capacityFor, minimum, parseFile};
+})();
+if (typeof module !== 'undefined') module.exports = WarmBatch;
+</script>
+<script>const DATA = {"mode":"serial LRU estimate","unit":"tokens","requests":144,"block_size":16,"capacity":9344,"window":144,"total":209486,"prefill_before":151838,"prefill_after":37614,"saved":114224,"original_capacity_for_same_hits":37248,"order":[9,42,58,87,0,19,1,16,26,67,73,81,72,80,94,126,2,74,3,51,52,101,122,127,4,7,36,37,39,140,5,88,118,120,121,128,6,34,60,85,86,125,8,28,77,105,108,113,10,27,31,54,62,117,11,12,38,92,123,141,13,69,84,98,99,109,14,20,33,45,49,129,15,24,63,66,96,138,17,22,61,83,97,119,18,53,71,76,78,124,21,44,48,50,95,115,23,57,68,114,75,90,25,30,41,47,56,111,29,64,107,112,132,136,32,93,110,130,131,139,35,55,59,91,100,103,40,43,70,104,116,135,46,79,82,106,137,143,65,89,102,133,134,142],"lengths":[1521,1316,1358,1435,1540,1279,1538,1540,1097,1514,1493,1466,1458,1528,1449,1465,1321,1562,1511,1519,1462,1514,1561,1503,1468,1462,1320,1490,1098,1507,1469,1492,1445,1451,1548,1392,1540,1540,1469,1548,1474,1464,1515,1466,1516,1446,1569,1461,1513,1458,1517,1436,1437,1508,1491,1389,1471,1501,1516,1385,1538,1567,1491,1467,1505,1482,1467,1325,1496,1546,1464,1508,1358,1321,1356,1503,1506,1095,1510,1570,1359,1318,1574,1561,1535,1542,1539,1526,1274,1483,1505,1389,1462,1440,1363,1518,1467,1560,1527,1535,1387,1437,1479,1389,1472,1095,1568,1511,1093,1541,1440,1466,1508,1098,1505,1516,1472,1492,1276,1573,1276,1288,1438,1461,1508,1542,1352,1431,1277,1455,1439,1441,1505,1487,1488,1467,1507,1567,1465,1444,1536,1459,1483,1578],"before":[[],[[1,1]],[[1,1]],[[1,1]],[[1,1]],[[1,1]],[[1,1]],[[1,1],[177,94]],[[1,1]],[[1,1],[598,92]],[[1,1]],[[1,1]],[[1,90]],[[1,1]],[[1,1]],[[1,1]],[[1,1],[1072,80]],[[1,1]],[[1,1]],[[1,1],[737,92],[1347,1]],[[1,1],[460,88]],[[1,1]],[[1,1],[375,95]],[[1,1]],[[1,1],[649,89]],[[1,1]],[[1,1],[749,80]],[[1,1],[1025,91]],[[1,1],[1122,66]],[[1,1]],[[1,1],[339,89]],[[1,1],[255,91]],[[1,1]],[[1,1],[899,88]],[[1,1],[1478,94]],[[1,1]],[[1,1],[1564,94]],[[1,95]],[[1,1],[1563,89]],[[1,1],[93,94]],[[1,1]],[[1,1],[740,89]],[[1,1],[1459,92]],[[1,1],[187,89]],[[1,1],[1458,92]],[[1,1],[748,88]],[[1,1]],[[1,1],[469,89]],[[1,1],[281,92]],[[1,1],[285,88]],[[1,1],[93,92]],[[1,1],[1960,87]],[[1,88]],[[1,1],[1759,92]],[[1,1],[1222,91]],[[1,1],[1041,84]],[[1,1],[553,89]],[[1,1],[1662,91]],[[1,1],[932,92]],[[1,1],[280,84]],[[1,1],[1228,94]],[[1,1],[1763,95]],[[1,1],[561,91]],[[1,1],[1769,89]],[[1,1],[1612,92]],[[1,1]],[[1,1],[188,89]],[[1,1],[1872,80]],[[1,1],[829,91]],[[1,1],[1983,93]],[[1,1],[1591,89]],[[1,1],[1206,92]],[[1,1],[2182,82]],[[1,1],[460,80]],[[1,1],[84,82],[2268,1]],[[1,1],[451,91]],[[1,1],[263,92]],[[1,1],[2078,66]],[[1,1],[70,92]],[[1,1],[1744,95]],[[1,1],[357,82]],[[1,1],[443,80]],[[1,1],[168,95]],[[1,1],[1097,95]],[[1,1],[722,93]],[[1,1],[1198,94]],[[1,95]],[[1,1],[1384,92]],[[1,1],[2216,77]],[[1,1],[1187,90]],[[1,1],[989,92]],[[1,1],[1476,84]],[[1,1],[2057,89]],[[1,1],[2160,88]],[[1,1],[1098,82]],[[1,1],[1939,92]],[[1,1],[1553,89]],[[1,1],[1091,95]],[[1,1],[1093,93]],[[1,94]],[[1,1],[646,84]],[[1,1],[1952,87]],[[1,1],[917,90]],[[1,1],[183,84]],[[1,1],[1647,89]],[[1,1],[1659,66]],[[1,1],[1448,95]],[[1,1],[1755,92]],[[1,1],[193,66]],[[1,1],[623,94]],[[1,1],[1089,88]],[[1,1],[1961,89]],[[1,1],[346,92]],[[1,1],[372,66]],[[1,1],[1367,91]],[[1,1],[1188,92]],[[1,1],[731,89]],[[1,1],[1960,91]],[[1,1],[1563,77]],[[1,1],[1268,95]],[[1,1],[100,77]],[[1,78]],[[1,1],[1277,87]],[[1,1],[1554,89]],[[1,1],[1943,92]],[[1,1],[1845,94]],[[1,1],[1749,82]],[[1,1],[367,87]],[[1,1],[458,77]],[[1,1],[2103,88]],[[1,1],[1357,88]],[[1,89]],[[1,1],[1263,92]],[[1,1],[1738,90]],[[1,91]],[[1,1],[1104,89]],[[1,1],[187,92]],[[1,1],[1649,95]],[[1,1],[1849,89]],[[1,1],[471,88]],[[1,1],[2235,94]],[[1,1],[1191,89]],[[1,1],[651,90]],[[1,1],[461,95]]],"after":[[],[[1,93]],[[1,93]],[[1,93]],[[1,93]],[[1,94]],[[1,1]],[[1,81]],[[1,81]],[[1,81]],[[1,81]],[[1,81]],[[1,1]],[[1,83]],[[1,83]],[[1,83]],[[1,83]],[[1,84]],[[1,1]],[[1,88]],[[1,88]],[[1,88]],[[1,88]],[[1,88]],[[1,1]],[[1,95]],[[1,95]],[[1,95]],[[1,95]],[[1,95]],[[1,1]],[[1,78]],[[1,78]],[[1,78]],[[1,78]],[[1,78]],[[1,1]],[[1,95]],[[1,95]],[[1,95]],[[1,95]],[[1,95]],[[1,1]],[[1,67]],[[1,67]],[[1,67]],[[1,67]],[[1,67]],[[1,1]],[[1,92]],[[1,92]],[[1,92]],[[1,92]],[[1,92]],[[1,1]],[[1,90]],[[1,90]],[[1,90]],[[1,90]],[[1,90]],[[1,1]],[[1,94]],[[1,94]],[[1,94]],[[1,94]],[[1,95]],[[1,1]],[[1,89]],[[1,89]],[[1,89]],[[1,89]],[[1,89]],[[1,1]],[[1,90]],[[1,90]],[[1,90]],[[1,90]],[[1,90]],[[1,1]],[[1,96]],[[1,96]],[[1,96]],[[1,96]],[[1,96]],[[1,1]],[[1,93]],[[1,93]],[[1,93]],[[1,93]],[[1,93]],[[1,1]],[[1,93]],[[1,93]],[[1,93]],[[1,93]],[[1,93]],[[1,1]],[[1,92]],[[1,92]],[[1,92]],[[1,92]],[[1,93]],[[1,1]],[[1,90]],[[1,90]],[[1,90]],[[1,90]],[[1,90]],[[1,1]],[[1,93]],[[1,93]],[[1,93]],[[1,93]],[[1,93]],[[1,1]],[[1,89]],[[1,89]],[[1,89]],[[1,89]],[[1,89]],[[1,1]],[[1,85]],[[1,85]],[[1,85]],[[1,85]],[[1,85]],[[1,1]],[[1,90]],[[1,90]],[[1,90]],[[1,90]],[[1,90]],[[1,1]],[[1,96]],[[1,96]],[[1,96]],[[1,96]],[[1,96]],[[1,1]],[[1,91]],[[1,91]],[[1,91]],[[1,91]],[[1,91]]],"benchmark":{"input":11.9740375,"warmbatch":5.5658650000000005,"sort":5.4929375}}; (() => {
+  'use strict';
+  const W = WarmBatch, $ = id => document.getElementById(id);
+  const zh = {
+    how: '工作原理', tool: '离线大模型批处理', head: '提示词不变。', accent: '少做重复计算。',
+    lede: '调整独立请求的执行顺序，让共享前缀在缓存被淘汰前再次用上。所有提示词保持原样。',
+    open: '打开 JSONL', start: '在 Python 中使用', real: 'RTX 3090 实测', vs: '相对打乱顺序的加速比',
+    trial: '每种顺序清空前缀缓存后测 6 轮，取中位数。144 条 SQuAD 请求，256 MiB KV 缓存，Qwen2.5-1.5B，vLLM 0.28.0。',
+    limits: '适用条件', savedLabel: '预计减少的预填充量', estimate: '串行 LRU 模拟', replay: '缓存回放',
+    reset: '重置', incoming: '输入顺序', compute: '需计算', reuse: '可复用', play: '▶ 回放',
+    budget: 'KV 缓存容量', default: '恢复初始容量', ordered: '保存重排后的 JSONL', map: '保存恢复索引',
+    sizing: '缓存容量分析', curveTitle: '多大的缓存能消除顺序差异？', bench: '实测说明',
+    evidenceTitle: '如何读这组 GPU 数据', benchP: '24 篇文档，每篇对应 6 个问题。将 144 条独立请求打乱后执行，简单的 token 字典序排序在这里也有效。计时包括规划、推理和结果归位，不计分词和加载模型。',
+    drift: '输入 token 序列逐条一致。即使使用贪心解码，相对首轮原序结果，重排后每轮仍有 3–4 条答案不同，重复原序也有 0–2 条不同。上线前请复核输出。',
+    raw: '查看方法、对照组和原始数据 ↗', use: '在本地运行',
+    install: '核心功能只需 Python 标准库。先运行示例，再换成自己的 token ID 文件或本地分词器目录。',
+    copy: '复制', python: 'Python 接入示例', guide: '适用条件',
+    q1: '哪些请求适合重排？', a1: '有长公共前缀、两次使用之间容易被淘汰的独立请求最适合。不要重排有依赖的对话轮次、流式请求或带状态的工具调用。不同模型、适配器和租户需分别隔离。',
+    q2: '复用是怎么算的？', a2: '按完整的共享前缀块分组，计算每块再次命中需要的容量。从空缓存开始，串行处理，每次至少留一个 token 计算 logits。模拟不含解码、并发时固定的块和特定引擎策略。收益为零时保留原顺序。',
+    q3: '我的数据会离开浏览器吗？', a3: '文件只在当前标签页内处理，无分析请求、跟踪器或本地持久存储。主动保存的文件可能含有私有文本，索引记录行号。报告仍可能暴露长度、顺序和前缀共享关系。',
+    q4: '怎么恢复原顺序？', a4: '同时保存重排文件和索引。按新顺序执行，每个位置按执行顺序返回一条 JSON 结果，再运行下方命令。若接口乱序返回，请改用 CLI 并在规划时指定 --id-field。',
+    feedback: '提交反馈 ↗', formats: '每行一个 JSON 对象，使用 prompt_token_ids，或用 prompt 字符串按 UTF-8 字节粗估。支持嵌套 body。对话模板和自定义隔离键请用 CLI。',
+    block: '块大小', window: '重排窗口', all: '整批', file: '选择或拖入文件',
+    size: '仅在本地处理 · 至多 10 MiB / 20,000 条', example: '试用示例 JSONL →'
+  };
+  const elements = Array.from(document.querySelectorAll('[data-t]'));
+  const en = Object.fromEntries(elements.map(el => [el.dataset.t, el.textContent]));
+  const isSite = !!DATA.benchmark;
+  let chinese = location.hash === '#zh' || (!location.hash && navigator.language.startsWith('zh'));
+  let d = DATA, imported = null, sample = false, result, cap, inverse = [], bucket = 1;
+  let timer = 0, errorCode = '', curveCache = null;
+  const tr = (a,b) => chinese ? b : a;
+  const fmt = n => n.toLocaleString('en-US');
+  const percent = (a,b) => (100 * (a - b) / a).toFixed(1) + '%';
+  const unit = () => d.unit === 'bytes' ? tr('bytes','字节') : 'tokens';
+  const source = () => imported ? (sample ? tr('Example','示例') : tr('Local JSONL','本地 JSONL')) :
+    (isSite ? 'SQuAD 1.1' : tr('Local report','本地报告'));
+  function label(id, text) { $(id).textContent = text; }
+  function language() {
+    document.documentElement.lang = chinese ? 'zh-CN' : 'en';
+    label('lang', tr('中文','EN'));
+    for (const el of elements) el.textContent = (chinese ? zh : en)[el.dataset.t];
+    $('close').setAttribute('aria-label', tr('Close','关闭'));
+    $('curve').setAttribute('aria-label', tr('Uncached input by cache capacity','不同缓存容量下需要计算的输入量'));
+    if (isSite) {
+      $('evidence').hidden = $('protocol').hidden = false;
+      const data = DATA.benchmark;
+      label('ratio', (data.input / data.warmbatch).toFixed(2) + '×');
+      $('times').replaceChildren();
+      for (const [name, key] of [[tr('Shuffled','打乱顺序'),'input'], ['WarmBatch','warmbatch'], [tr('Token sort','字典序排序'),'sort']]) {
+        const row = document.createElement('div');
+        row.className = 'timing';
+        const track = document.createElement('div'), bar = document.createElement('i');
+        track.className = 'track';
+        bar.style.width = (100 * data[key] / Math.max(...Object.values(data))) + '%';
+        track.append(bar);
+        const time = document.createElement('strong');
+        time.textContent = data[key].toFixed(2) + 's';
+        row.append(name, track, time);
+        $('times').append(row);
+      }
+    } else {
+      $('local-summary').hidden = false;
+      label('local-result', percent(DATA.prefill_before, DATA.prefill_after));
+      label('local-caption', fmt(DATA.requests) + tr(' requests at a budget of ', ' 条请求，初始容量 ') +
+        fmt(DATA.capacity) + ' ' + (DATA.unit === 'bytes' ? tr('UTF-8 bytes (proxy)', 'UTF-8 字节（粗估）') : 'tokens') + tr('. Serial LRU model.','。串行 LRU 模拟。'));
+    }
+    if (errorCode) showError(errorCode);
+  }
+  function stop() {
+    cancelAnimationFrame(timer);
+    timer = 0;
+    label('play', tr(en.play, zh.play));
+    for (const el of document.querySelectorAll('.dim,.link')) el.classList.remove('dim','link');
+  }
+  function play() {
+    if (timer) { stop(); return; }
+    const tiles = [$('left').children, $('right').children];
+    const start = performance.now();
+    label('play', tr('■ Stop', '■ 停止'));
+    const reduced = matchMedia('(prefers-reduced-motion: reduce)').matches;
+    if (reduced) { stop(); label('play', tr('Motion off','已关闭动画')); return; }
+    let previous = -1;
+    function frame(now) {
+      const progress = (now - start) / 3800;
+      if (progress >= 1) { stop(); return; }
+      const current = Math.floor(progress * tiles[0].length);
+      if (current !== previous) {
+        for (const list of tiles) {
+          for (let j = 0; j < list.length; j++) {
+            list[j].classList.toggle('dim', j > current);
+            list[j].classList.toggle('link', j === current);
+          }
+        }
+        previous = current;
+      }
+      timer = requestAnimationFrame(frame);
+    }
+    timer = requestAnimationFrame(frame);
+  }
+  function grid(side, order, hits, uncached) {
+    const board = $(side);
+    label(side + '-count', fmt(uncached) + ' ' + unit() + tr(' to compute',' 需计算'));
+    board.setAttribute('aria-label', tr('Uncached input: ','需计算的输入量 ') + fmt(uncached) + ' ' + unit());
+    const cells = Math.ceil(order.length / bucket);
+    const columns = cells <= 24 ? cells : Math.ceil(cells / Math.ceil(cells / 24));
+    board.style.gridTemplateColumns = 'repeat(' + columns + ',minmax(0,1fr))';
+    const fragment = document.createDocumentFragment();
+    for (let i = 0; i < order.length; i += bucket) {
+      const el = document.createElement('span');
+      el.className = 'tile';
+      let n = 0, count = 0;
+      for (let j = i; j < Math.min(i + bucket, order.length); j++) {
+        n += d.lengths[order[j]];
+        count += hits[j];
+      }
+      const pct = (100 * count / n).toFixed(2) + '%';
+      el.style.background = 'linear-gradient(0deg,var(--mint) ' + pct + ',var(--flame) ' + pct + ')';
+      el.title = (bucket === 1 ? tr('Input row ','输入行 ') + (order[i]+1) : tr('Slots ','执行位置 ') + (i+1) + '–' + Math.min(order.length,i+bucket)) +
+        ' · ' + fmt(count) + '/' + fmt(n) + tr(' reused',' 已复用');
+      if (bucket === 1) {
+        const other = side === 'left' ? 'right' : 'left';
+        const match = side === 'left' ? inverse[i] : order[i];
+        const link = on => {
+          if (timer) return;
+          el.classList.toggle('link', on);
+          $(other).children[match]?.classList.toggle('link', on);
+        };
+        el.onmouseenter = () => link(true);
+        el.onmouseleave = () => link(false);
+      }
+      fragment.append(el);
+    }
+    board.replaceChildren(fragment);
+  }
+  function svg(tag, attrs, text) {
+    const el = document.createElementNS('http://www.w3.org/2000/svg', tag);
+    for (const [k,v] of Object.entries(attrs)) el.setAttribute(k, v);
+    if (text !== undefined) el.textContent = text;
+    $('curve').append(el);
+  }
+  function plot() {
+    const lo = +$('capacity').min, hi = +$('capacity').max, b = d.block_size;
+    const x = a => 60 + 440 * (a - lo) / Math.max(hi-lo,1);
+    const y = n => 162 - 125 * n / d.total;
+    if (!curveCache) {
+      const points = new Set([lo, hi, d.capacity]);
+      const steps = Math.min(100, Math.max(1, (hi-lo) / b));
+      for (let i = 0; i <= steps; i++) points.add(lo + b * Math.round(i * (hi-lo) / steps / b));
+      curveCache = Array.from(points).sort((a,b) => a-b).map(k => {
+        const a = d.total - W.hits(d.before,k,b).reduce((x,y) => x+y,0);
+        const z = d.total - W.hits(d.after,k,b).reduce((x,y) => x+y,0);
+        return [k, a, Math.min(a,z)];
+      });
+    }
+    $('curve').replaceChildren();
+    const grey = '#566661', orange = '#d44a20', green = '#26765c';
+    svg('text',{x:60, y:16, fill:grey},tr('Uncached input','需计算的输入比例'));
+    for (const f of [0, .5, 1]) {
+      const h = y(f * d.total);
+      svg('path',{d:'M60 '+h+'H500',stroke:'#ced7ce'});
+      svg('text',{x:48,y:h+4,'text-anchor':'end',fill:grey},(100*f)+'%');
+    }
+    for (const [n,color] of [[1,orange],[2,green]]) {
+      const path = curveCache.map(([k,...v],i) => (i?'L':'M') + x(k) + ' ' + y(v[n-1])).join('');
+      svg('path',{d:path,stroke:color,fill:'none','stroke-width':3,'stroke-linejoin':'round'});
+    }
+    svg('path',{d:'M'+x(cap)+' 30V163',stroke:grey,'stroke-dasharray':'3 3'});
+    for (const [n,color] of [[result.input,orange],[result.planned,green]])
+      svg('circle',{cx:x(cap),cy:y(n),r:5,fill:color,stroke:'#fff','stroke-width':1.6});
+    svg('text',{x:60,y:187,fill:grey},fmt(lo));
+    svg('text',{x:280,y:187,'text-anchor':'middle',fill:grey},tr('KV budget','缓存容量')+' / '+unit());
+    svg('text',{x:500,y:187,'text-anchor':'end',fill:grey},fmt(hi));
+  }
+  function refresh() {
+    stop();
+    cap = +$('capacity').value;
+    result = W.replay(d, cap);
+    const raw = d.lengths.map((_, i) => i);
+    inverse = Array(d.requests);
+    result.order.forEach((original, slot) => { inverse[original] = slot; });
+    bucket = Math.ceil(d.requests / 192);
+    const u = unit(), proxy = d.unit === 'bytes';
+    label('source', source() + ' · ' + fmt(d.requests) + tr(' requests', ' 条请求') +
+        (proxy ? tr(' · byte proxy',' · 字节粗估') : ''));
+    label('granularity', bucket === 1 ? tr('One cell per request','每格一条请求') :
+      tr('Up to ','每格至多 ') + bucket + tr(' requests per cell',' 条请求'));
+    grid('left', raw, result.a, result.input);
+    grid('right', result.order, result.b, result.planned);
+    label('budget', fmt(cap) + ' ' + u);
+    const lo = +$('capacity').min, hi = +$('capacity').max;
+    $('capacity').style.setProperty('--cursor', (100 * (cap-lo) / Math.max(hi-lo,1)) + '%');
+    $('capacity').setAttribute('aria-valuetext',fmt(cap)+' '+u);
+    label('small',fmt(lo));
+    label('large',fmt(hi));
+    label('saving',percent(result.input,result.planned));
+    label('phrase', proxy ? tr('less uncached input (bytes)','未复用字节降幅') : tr('fewer tokens to compute','待计算 token 降幅'));
+    const target = W.capacityFor(d,d.total - result.planned);
+    if (result.keep) {
+      label('explain', tr('No predicted gain at this budget. The input order is preserved.','当前容量下没有预计收益，保留原顺序。'));
+    } else {
+      label('explain', fmt(result.input - result.planned) + ' ' + u + tr(' of repeated work avoided. ',' 的重复计算可省。') +
+        (target === null ? tr('This reuse is unreachable in the input order.','原序无法达到同等复用。') :
+          tr('The input order needs ','原顺序需 ') + fmt(target) + ' ' + u + tr(' of capacity to match.',' 容量才能达到相同复用。')));
+    }
+    const peak = W.saturation(d.before,d.block_size,lo);
+    const peakAfter = W.saturation(d.after,d.block_size,lo);
+    const unlimited = W.replay(d, Math.max(peak,peakAfter));
+    let line;
+    if (!unlimited.keep) {
+      line = tr('These orders differ even with unlimited capacity because the final token is recomputed.','由于每次需要重算最后一个 token，即使容量无限，两种顺序也有差异。');
+    } else {
+      line = tr('The input order reaches its reuse ceiling at ','输入顺序在容量达到 ') + fmt(peak) + ' ' + u +
+        tr('. The proposed order reaches its own at ',' 时达到复用上限。候选顺序在 ') + fmt(peakAfter) + ' ' + u + tr('.',' 时达到自身上限。');
+    }
+    label('curveText', line + (proxy ? tr(' These are UTF-8 bytes, not tokenizer or KV memory units.',' 这里计算 UTF-8 字节，不能直接换算成 token 或显存。') :
+        tr(' This is a serial model, not a GPU memory recommendation.',' 这是串行模拟结果，不能直接当作显存配置建议。')));
+    $('exports').hidden = !imported;
+    label('note',tr('Save both files before you run. Return one result per scheduled row. Keep private inputs private.','执行前请同时保存两个文件。结果须与执行顺序逐行对应，请妥善保护原始输入。'));
+    plot();
+  }
+  function initialize() {
+    const b = d.block_size, min = W.minimum(d);
+    const hi = Math.max(min+b, d.capacity, W.saturation(d.before,b,min), W.saturation(d.after,b,min));
+    const control = $('capacity');
+    control.min = min;
+    control.max = Math.ceil(hi / b) * b;
+    control.step = b;
+    control.value = Math.floor(d.capacity / b) * b;
+    curveCache = null;
+    refresh();
+  }
+  function showError(code) {
+    errorCode = code;
+    $('error').hidden = !code;
+    const messages = {
+      size: tr('Use a smaller file or the CLI. Limit: 10 MiB, 20,000 rows, 2M input units and 400k blocks.','请缩小文件或用 CLI。最多 10 MiB、2 万行、200 万输入单位和 40 万块。'),
+      invalid: tr('Expected one valid UTF-8 JSON object per line.','每行须为有效的 UTF-8 JSON 对象。'),
+      format: tr('Use only token arrays or only nonempty prompt strings. For messages use the CLI.','请统一使用 token 数组或非空 prompt 字符串。对话请用 CLI。'),
+      domain: tr('Use simple text or integer domain fields, or try the CLI.','隔离字段仅支持字符串或整数，复杂结构请用 CLI。')
+    };
+    label('error',code ? messages[code] || messages.invalid : '');
+  }
+  function load(text, isSample) {
+    try {
+      const parsed = W.parseFile(text,+$('block').value,+$('window').value);
+      d = parsed.data;
+      imported = parsed.lines;
+      sample = isSample;
+      initialize();
+      $('importer').close();
+      $('lab').scrollIntoView({block:'start'});
+    } catch (e) { showError(e.message); }
+  }
+  async function read(file) {
+    if (!file) return;
+    if (file.size > 10 * 1024 * 1024) { showError('size'); return; }
+    try {
+      const data = await file.arrayBuffer();
+      if (!$('importer').open) return;
+      load(new TextDecoder('utf-8',{fatal:true}).decode(data), false);
+    } catch { showError('invalid'); }
+  }
+  function save(name, data) {
+    const url = URL.createObjectURL(new Blob([data],{type:'application/octet-stream'}));
+    const a = document.createElement('a');
+    a.href = url; a.download = name; document.body.append(a); a.click(); a.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 30000);
+  }
+  $('saveOrder').onclick = () => save('warmbatch.jsonl', result.order.map(i=>imported[i]).join('\n')+'\n');
+  $('saveMap').onclick = () => save('warmbatch.map.json', JSON.stringify({format:'warmbatch/1',order:result.order})+'\n');
+  $('lang').onclick = () => { chinese = !chinese; language(); refresh(); };
+  $('capacity').oninput = refresh;
+  $('default').onclick = () => { $('capacity').value = Math.floor(d.capacity/d.block_size)*d.block_size; refresh(); };
+  $('play').onclick = play;
+  $('reset').onclick = () => { d = DATA; imported = null; sample = false; $('file').value=''; initialize(); };
+  $('load').onclick = () => { showError(''); $('file').value=''; $('importer').showModal(); };
+  $('close').onclick = () => $('importer').close();
+  $('file').onchange = e => read(e.target.files[0]);
+  $('drop').ondragover = e => { e.preventDefault(); $('drop').classList.add('over'); };
+  $('drop').ondragleave = () => $('drop').classList.remove('over');
+  $('drop').ondrop = e => { e.preventDefault(); $('drop').classList.remove('over'); read(e.dataTransfer.files[0]); };
+  $('example').onclick = () => {
+    const lines = [];
+    for (let i=0; i<8; i++) for (let j=0; j<8; j++) {
+      lines.push(JSON.stringify({custom_id:'doc-'+j+'-q-'+i,prompt_token_ids:[...Array(256).fill(42+j),84+i]}));
+    }
+    load(lines.join('\n'), true);
+  };
+  $('copy').onclick = async () => {
+    try {
+      await navigator.clipboard.writeText($('commands').textContent);
+      label('copy',tr('Copied','已复制'));
+    } catch {
+      const range = document.createRange(); range.selectNodeContents($('commands'));
+      const sel = getSelection(); sel.removeAllRanges(); sel.addRange(range);
+      label('copy',tr('Selected','已选中'));
+    }
+    setTimeout(()=>label('copy',tr(en.copy,zh.copy)),2000);
+  };
+  language();
+  initialize();
+})();
+</script>
+</body>
+</html>
